@@ -50,6 +50,18 @@ public final class RecordingLinksTest {
     }
 
     @Test
+    public void legacyRemindersDoNotProduceAnActionLink() throws Exception {
+        JSONObject oldReminder =
+                new JSONObject()
+                        .put("performedAction", "reminder.create")
+                        .put("action", "Reminder set: stretch");
+        assertEquals(RecordingLinks.ActionStatus.NONE, RecordingLinks.actionStatus(oldReminder, false));
+        assertEquals(
+                RecordingLinks.ActionStatus.SHOPPING_ADDED,
+                RecordingLinks.actionStatus(oldReminder, true));
+    }
+
+    @Test
     public void onlyValidSourcesCanResolveAudio() throws Exception {
         String source = "Note-20261205-123456-000.ogg";
         File folder = temp.newFolder();
@@ -69,17 +81,5 @@ public final class RecordingLinksTest {
                                 .put(new JSONObject().put("source", source))
                                 .put(new JSONObject().put("source", "../" + source))
                                 .put(new JSONObject().put("source", ""))));
-    }
-
-    @Test
-    public void remindersRequireAnActuallyPerformedAction() throws Exception {
-        assertEquals(
-                RecordingLinks.ActionStatus.REMINDER_SET,
-                RecordingLinks.actionStatus(
-                        new JSONObject().put("performedAction", "reminder.create"), false));
-        assertEquals(
-                RecordingLinks.ActionStatus.NONE,
-                RecordingLinks.actionStatus(
-                        new JSONObject().put("decision", "reminder.create"), false));
     }
 }

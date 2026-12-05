@@ -9,6 +9,7 @@ import static dev.watchvoice.ui.UiViews.MUTED;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.NotificationManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
@@ -24,30 +25,20 @@ import android.widget.Toast;
 
 import dev.watchvoice.R;
 import dev.watchvoice.capture.VoiceService;
-import dev.watchvoice.reminders.VoiceReminders;
 
 import java.util.ArrayList;
 
 public final class MainActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private TextView status, connectionHint, recordingsTab, shoppingTab, remindersTab;
+    private TextView status, connectionHint, recordingsTab, shoppingTab;
     private LinearLayout library;
     private ShoppingPanel shoppingPanel;
-    private RemindersPanel remindersPanel;
     private RecordingsPanel recordingsPanel;
     private Button connection;
-
-    private enum Page {
-        RECORDINGS,
-        SHOPPING,
-        REMINDERS
-    }
-
-    private Page page = Page.RECORDINGS;
-    private boolean backRegistered;
+    private boolean showShopping, backRegistered;
     private final android.window.OnBackInvokedCallback onBack =
             () -> {
-                if (page != Page.RECORDINGS) showPage(Page.RECORDINGS);
+                if (showShopping) showPage(false);
                 else if (recordingsPanel.isSelecting()) recordingsPanel.endSelection();
             };
     private final Runnable refresh =
@@ -62,11 +53,9 @@ public final class MainActivity extends Activity {
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
-        if (state != null) {
-            int idx = state.getInt("page", state.getBoolean("shopping") ? 1 : 0);
-            if (idx >= 0 && idx < Page.values().length) page = Page.values()[idx];
-        }
-        if (VoiceReminders.OPEN_REMINDERS.equals(getIntent().getAction())) page = Page.REMINDERS;
+        // Remove the retired channel and its notifications when upgrading from 0.9.
+        getSystemService(NotificationManager.class).deleteNotificationChannel("voice_reminders");
+        showShopping = state != null && state.getBoolean("shopping");
         configureEdgeToEdge();
         LinearLayout root = views.column();
         root.setBackgroundColor(BG);
@@ -92,12 +81,10 @@ public final class MainActivity extends Activity {
         LinearLayout tabs = views.row();
         tabs.setBackground(views.shape(CARD, 26));
         views.pad(tabs, 4, 4, 4, 4);
-        recordingsTab = tab("Recordings", Page.RECORDINGS);
-        shoppingTab = tab("Shopping", Page.SHOPPING);
+        recordingsTab = tab("Recordings", false);
+        shoppingTab = tab("Shopping", true);
         views.grow(tabs, recordingsTab);
         views.grow(tabs, shoppingTab);
-        remindersTab = tab(getString(R.string.reminders_tab), Page.REMINDERS);
-        views.grow(tabs, remindersTab);
         header.addView(tabs);
 
         library = views.column();
@@ -128,29 +115,13 @@ public final class MainActivity extends Activity {
 
         recordingsPanel =
                 new RecordingsPanel(
-                        this,
-                        views,
-                        state,
-                        this::syncBackCallback,
-                        this::openLinkedShopping,
-                        this::openLinkedReminder);
+                        this, views, state, this::syncBackCallback, this::openLinkedShopping);
         library.addView(recordingsPanel.view(), new LinearLayout.LayoutParams(MATCH, 0, 1));
 
         shoppingPanel = new ShoppingPanel(this, views);
         root.addView(shoppingPanel.view(), new LinearLayout.LayoutParams(MATCH, 0, 1));
-        remindersPanel = new RemindersPanel(this, views);
-        root.addView(remindersPanel.view(), new LinearLayout.LayoutParams(MATCH, 0, 1));
         setContentView(root);
-        showPage(page);
-        new Thread(
-                        () -> {
-                            try {
-                                VoiceReminders.restore(getApplicationContext());
-                            } catch (Exception ignored) {
-                            }
-                        },
-                        "RestoreVoiceReminders")
-                .start();
+        showPage(showShopping);
         update();
     }
 
@@ -159,55 +130,34 @@ public final class MainActivity extends Activity {
         if (android.os.Build.VERSION.SDK_INT < 35) getWindow().setDecorFitsSystemWindows(false);
     }
 
-    private TextView tab(String name, Page selectedPage) {
+    private TextView tab(String name, boolean shop) {
         TextView v = views.title(name, 15);
         v.setGravity(Gravity.CENTER);
         v.setMinHeight(views.dp(48));
-        v.setOnClickListener(x -> showPage(selectedPage));
+        v.setOnClickListener(x -> showPage(shop));
         return v;
     }
 
     private void openLinkedShopping(String source) {
         shoppingPanel.focusRecording(source);
-        showPage(Page.SHOPPING);
+        showPage(true);
     }
 
-    private void openLinkedReminder(String source) {
-        remindersPanel.focus(source);
-        showPage(Page.REMINDERS);
-    }
-
-    @Override
-    protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
-        setIntent(intent);
-        if (VoiceReminders.OPEN_REMINDERS.equals(intent.getAction())) showPage(Page.REMINDERS);
-    }
-
-    private void showPage(Page selectedPage) {
-        page = selectedPage;
-        library.setVisibility(page == Page.RECORDINGS ? View.VISIBLE : View.GONE);
-        shoppingPanel.view().setVisibility(page == Page.SHOPPING ? View.VISIBLE : View.GONE);
-        remindersPanel.view().setVisibility(page == Page.REMINDERS ? View.VISIBLE : View.GONE);
-        styleTab(recordingsTab, page == Page.RECORDINGS);
-        styleTab(shoppingTab, page == Page.SHOPPING);
-        styleTab(remindersTab, page == Page.REMINDERS);
-        if (page != Page.RECORDINGS) recordingsPanel.releasePlayer();
-        if (page != Page.SHOPPING) {
+    private void showPage(boolean shop) {
+        showShopping = shop;
+        library.setVisibility(shop ? View.GONE : View.VISIBLE);
+        shoppingPanel.view().setVisibility(shop ? View.VISIBLE : View.GONE);
+        styleTab(recordingsTab, !shop);
+        styleTab(shoppingTab, shop);
+        if (shop) {
+            recordingsPanel.releasePlayer();
+            shoppingPanel.refresh();
+        } else {
             shoppingPanel.releasePlayer();
             shoppingPanel.focusRecording(null);
+            recordingsPanel.refresh();
         }
-        if (page != Page.REMINDERS) remindersPanel.focus(null);
-        refreshPage();
         syncBackCallback();
-    }
-
-    private void refreshPage() {
-        switch (page) {
-            case RECORDINGS -> recordingsPanel.refresh();
-            case SHOPPING -> shoppingPanel.refresh();
-            case REMINDERS -> remindersPanel.refresh();
-        }
     }
 
     private void styleTab(TextView tab, boolean active) {
@@ -219,12 +169,12 @@ public final class MainActivity extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
-        out.putInt("page", page.ordinal());
+        out.putBoolean("shopping", showShopping);
         recordingsPanel.saveState(out);
     }
 
     private void syncBackCallback() {
-        boolean needsBack = page != Page.RECORDINGS || recordingsPanel.isSelecting();
+        boolean needsBack = showShopping || recordingsPanel.isSelecting();
         if (needsBack && !backRegistered) {
             getOnBackInvokedDispatcher()
                     .registerOnBackInvokedCallback(
@@ -327,6 +277,7 @@ public final class MainActivity extends Activity {
         if (!getString(action).contentEquals(connection.getText())) connection.setText(action);
         int hint = requested ? R.string.watch_reconnect_on : R.string.watch_reconnect_off;
         if (!getString(hint).contentEquals(connectionHint.getText())) connectionHint.setText(hint);
-        refreshPage();
+        if (showShopping) shoppingPanel.refresh();
+        else recordingsPanel.refresh();
     }
 }

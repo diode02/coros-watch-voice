@@ -58,7 +58,6 @@ final class RecordingsPanel {
     private final UiViews views;
     private final Runnable onSelectionChanged;
     private final Consumer<String> openShopping;
-    private final Consumer<String> openReminder;
     private final RecordingPlayer player;
     private Set<String> shoppingSources = Collections.emptySet();
     private final LinearLayout content;
@@ -80,13 +79,11 @@ final class RecordingsPanel {
             UiViews views,
             Bundle state,
             Runnable onSelectionChanged,
-            Consumer<String> openShopping,
-            Consumer<String> openReminder) {
+            Consumer<String> openShopping) {
         this.activity = activity;
         this.views = views;
         this.onSelectionChanged = onSelectionChanged;
         this.openShopping = openShopping;
-        this.openReminder = openReminder;
         player =
                 new RecordingPlayer(
                         () -> {
@@ -364,30 +361,21 @@ final class RecordingsPanel {
         copy.addView(detail);
         RecordingLinks.ActionStatus action =
                 RecordingLinks.actionStatus(speech, shoppingSources.contains(name));
-        boolean shoppingAction = action == RecordingLinks.ActionStatus.SHOPPING_ADDED;
-        boolean reminderAction = action == RecordingLinks.ActionStatus.REMINDER_SET;
-        if ((shoppingAction || reminderAction) && !selecting) {
+        if (action == RecordingLinks.ActionStatus.SHOPPING_ADDED && !selecting) {
             Button open =
                     views.action(
-                            activity.getString(
-                                    shoppingAction
-                                            ? R.string.recording_action_shopping_open
-                                            : R.string.recording_action_reminder_open),
+                            activity.getString(R.string.recording_action_shopping_open),
                             ACCENT,
                             0,
-                            () -> (shoppingAction ? openShopping : openReminder).accept(name));
+                            () -> openShopping.accept(name));
             open.setTextSize(13);
-            open.setContentDescription(
-                    activity.getString(
-                            shoppingAction
-                                    ? R.string.recording_open_shopping
-                                    : R.string.recording_open_reminder));
-            copy.addView(open);
+            open.setPadding(0, 0, views.dp(8), 0);
+            open.setContentDescription(activity.getString(R.string.recording_open_shopping));
+            copy.addView(open, new LinearLayout.LayoutParams(WRAP, WRAP));
         } else {
             int label =
                     switch (action) {
                         case SHOPPING_ADDED -> R.string.recording_action_shopping;
-                        case REMINDER_SET -> R.string.recording_action_reminder;
                         case NOT_CONFIRMED -> R.string.recording_action_pending;
                         case NONE -> R.string.recording_action_none;
                     };
@@ -468,7 +456,11 @@ final class RecordingsPanel {
         if (metadata.has("complete") && !metadata.optBoolean("complete"))
             detail += "\n\nPartial recording: " + metadata.optString("reason", "interrupted");
         String action = speech.optString("action", "");
-        if (!action.isEmpty()) detail += "\n\n" + action;
+        // Keep the transcript and audio from 0.9, but hide its retired action status.
+        if (!action.isEmpty()
+                && !"reminder.create".equals(speech.optString(RecordingLinks.PERFORMED_ACTION))) {
+            detail += "\n\n" + action;
+        }
         new AlertDialog.Builder(activity)
                 .setTitle(time)
                 .setMessage(detail)

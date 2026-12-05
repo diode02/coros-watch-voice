@@ -1,7 +1,5 @@
 package dev.watchvoice.groq;
 
-import dev.watchvoice.reminders.VoiceReminders;
-
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -22,12 +20,7 @@ public enum VoiceAction {
     SHOPPING_ADD(
             "shopping.add",
             "Add explicitly requested shopping items. Return one entry per item, retaining"
-                    + " requested quantities."),
-    REMINDER_CREATE(
-            "reminder.create",
-            "Set one reminder for an explicit relative duration. Convert the duration to seconds"
-                + " and return the task as message. Use only a specific time from now between one"
-                + " second and seven days. No dates, clock times, recurrences, or guessed delays.");
+                    + " requested quantities.");
 
     static final int MAX_ITEMS = 12;
     static final int MAX_ITEM_LENGTH = 200;
@@ -53,10 +46,6 @@ public enum VoiceAction {
                     new JSONObject()
                             .put("type", "array")
                             .put("items", new JSONObject().put("type", "string")));
-        if (this == REMINDER_CREATE) {
-            props.put("message", new JSONObject().put("type", "string"));
-            props.put("delaySeconds", new JSONObject().put("type", "integer"));
-        }
         return object(props).put("description", description);
     }
 
@@ -96,36 +85,17 @@ public enum VoiceAction {
                             + " contradictory instructions, or not supported, return none. A"
                             + " shopping.add decision must have between 1 and ")
                 .append(MAX_ITEMS)
-                .append(" item strings. For reminders, a polite request counts as a request. ")
-                .append("'Remind me in 20 minutes to stretch' means ")
-                .append(
-                        "{\"decision\":{\"action\":\"reminder.create\",\"message\":\"Stretch\",\"delaySeconds\":1200}}."
-                            + " ")
-                .append("'In an hour, remind me to call Sam' means one reminder in 3600 seconds. ")
-                .append(
-                        "'Remind me tomorrow', 'I stretched 20 minutes ago', questions about"
-                            + " existing reminders, ")
-                .append(
-                        "and two unrelated actions in one clip mean none. Do not schedule from"
-                            + " ordinary future intentions.")
+                .append(" item strings.")
                 .toString();
     }
 
     public static final class Decision {
         public final VoiceAction action;
         public final List<String> items;
-        public final String reminderMessage;
-        public final int delaySeconds;
 
         Decision(VoiceAction action, List<String> items) {
-            this(action, items, null, 0);
-        }
-
-        Decision(VoiceAction action, List<String> items, String reminderMessage, int delaySeconds) {
             this.action = action;
             this.items = Collections.unmodifiableList(new ArrayList<>(items));
-            this.reminderMessage = reminderMessage;
-            this.delaySeconds = delaySeconds;
         }
     }
 
@@ -148,24 +118,6 @@ public enum VoiceAction {
                         if (decision.length() != 1)
                             throw new JSONException("Unexpected no-action arguments");
                         return new Decision(action, Collections.emptyList());
-                    case REMINDER_CREATE:
-                        if (decision.length() != 3)
-                            throw new JSONException("Unexpected reminder arguments");
-                        Object delay = decision.get("delaySeconds"),
-                                message = decision.get("message");
-                        if (!(delay instanceof Integer || delay instanceof Long)
-                                || !(message instanceof String))
-                            throw new JSONException("Invalid reminder argument type");
-                        long seconds = ((Number) delay).longValue();
-                        String rawMessage = (String) message;
-                        if (seconds < VoiceReminders.MIN_DELAY_SECONDS
-                                || seconds > VoiceReminders.MAX_DELAY_SECONDS
-                                || rawMessage.chars().anyMatch(Character::isISOControl))
-                            throw new JSONException("Invalid reminder arguments");
-                        String task = rawMessage.trim().replaceAll(" +", " ");
-                        if (task.isBlank() || task.length() > MAX_ITEM_LENGTH)
-                            throw new JSONException("Invalid reminder message");
-                        return new Decision(action, Collections.emptyList(), task, (int) seconds);
                     case SHOPPING_ADD:
                         if (decision.length() != 2)
                             throw new JSONException("Unexpected shopping arguments");
