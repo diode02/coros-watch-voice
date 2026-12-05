@@ -7,6 +7,7 @@ import dev.watchvoice.groq.GroqActions;
 import dev.watchvoice.groq.SpeechEngine;
 import dev.watchvoice.groq.VoiceAction;
 import dev.watchvoice.storage.RecordingFiles;
+import dev.watchvoice.storage.RecordingLinks;
 import dev.watchvoice.storage.ShoppingStore;
 
 import org.json.JSONObject;
@@ -54,7 +55,7 @@ final class RecordingProcessor {
                                     : "Checking for a supported action…";
                     // Save the transcript before the second network call, even if Android stops the
                     // service.
-                    saveSpeech(output, result, null, SpeechEngine.lastAction);
+                    saveSpeech(output, result, null, null, SpeechEngine.lastAction);
                 }
                 VoiceAction.Decision decision = null;
                 String routeError = null;
@@ -74,6 +75,7 @@ final class RecordingProcessor {
                 synchronized (RecordingFiles.LOCK) {
                     if (!output.isFile()) return;
                     String outcome;
+                    String performedAction = null;
                     if (result.text.isEmpty()) outcome = "No speech recognized";
                     else if (routeError != null) outcome = routeError + "; transcript saved";
                     else if (!usableForShopping) outcome = "Interrupted recording; no action taken";
@@ -86,6 +88,8 @@ final class RecordingProcessor {
                                     List<String> added =
                                             ShoppingStore.addAll(
                                                     context, decision.items, output.getName());
+                                    if (!added.isEmpty())
+                                        performedAction = RecordingLinks.SHOPPING_ADD;
                                     outcome =
                                             added.isEmpty()
                                                     ? "Already on your shopping list"
@@ -102,7 +106,7 @@ final class RecordingProcessor {
                         }
                     }
                     SpeechEngine.lastAction = outcome;
-                    saveSpeech(output, result, decision, outcome);
+                    saveSpeech(output, result, decision, performedAction, outcome);
                     onOutcome.accept(outcome);
                     log.accept(
                             "TRANSCRIPTION_READY file="
@@ -129,7 +133,11 @@ final class RecordingProcessor {
     }
 
     private static void saveSpeech(
-            File output, SpeechEngine.Result result, VoiceAction.Decision decision, String outcome)
+            File output,
+            SpeechEngine.Result result,
+            VoiceAction.Decision decision,
+            String performedAction,
+            String outcome)
             throws Exception {
         JSONObject speech =
                 new JSONObject()
@@ -140,6 +148,9 @@ final class RecordingProcessor {
                                         ? JSONObject.NULL
                                         : result.confidence)
                         .put("decision", decision == null ? JSONObject.NULL : decision.action.id)
+                        .put(
+                                RecordingLinks.PERFORMED_ACTION,
+                                performedAction == null ? JSONObject.NULL : performedAction)
                         .put("action", outcome);
         File transcript = RecordingFiles.sidecar(output, ".speech.json");
         File temporary = RecordingFiles.sidecar(output, ".speech.json.partial");

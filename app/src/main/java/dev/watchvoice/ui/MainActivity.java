@@ -110,7 +110,9 @@ public final class MainActivity extends Activity {
         card.addView(connectionRow);
         views.gap(panel, 9);
 
-        recordingsPanel = new RecordingsPanel(this, views, state, this::syncBackCallback);
+        recordingsPanel =
+                new RecordingsPanel(
+                        this, views, state, this::syncBackCallback, this::openLinkedShopping);
         library.addView(recordingsPanel.view(), new LinearLayout.LayoutParams(MATCH, 0, 1));
 
         shoppingPanel = new ShoppingPanel(this, views);
@@ -133,6 +135,11 @@ public final class MainActivity extends Activity {
         return v;
     }
 
+    private void openLinkedShopping(String source) {
+        shoppingPanel.focusRecording(source);
+        showPage(true);
+    }
+
     private void showPage(boolean shop) {
         showShopping = shop;
         library.setVisibility(shop ? View.GONE : View.VISIBLE);
@@ -143,6 +150,8 @@ public final class MainActivity extends Activity {
             recordingsPanel.releasePlayer();
             shoppingPanel.refresh();
         } else {
+            shoppingPanel.releasePlayer();
+            shoppingPanel.focusRecording(null);
             recordingsPanel.refresh();
         }
         syncBackCallback();
@@ -241,6 +250,7 @@ public final class MainActivity extends Activity {
     public void onPause() {
         ui.removeCallbacks(refresh);
         recordingsPanel.releasePlayer();
+        shoppingPanel.releasePlayer();
         super.onPause();
     }
 

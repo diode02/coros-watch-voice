@@ -1,0 +1,15 @@
+<resources>
+    <string name="recording_action_shopping">Added to Shopping</string>
+    <string name="recording_action_shopping_open">Added to Shopping ›</string>
+    <string name="recording_open_shopping">Open shopping items from this recording</string>
+    <string name="recording_action_none">No action taken</string>
+    <string name="recording_action_pending">Action not confirmed</string>
+    <string name="shopping_recording_section">Items from this recording are highlighted.</string>
+    <string name="shopping_recording_items_removed">Items added by this recording are no longer on the list.</string>
+    <string name="shopping_recording_unavailable">Original recording unavailable</string>
+    <string name="shopping_recording_play">Play clip</string>
+    <string name="shopping_recording_stop">Stop clip</string>
+    <string name="shopping_recording_play_for">Play original recording for %1$s</string>
+    <string name="shopping_recording_stop_for">Stop original recording for %1$s</string>
+    <string name="recording_play_failed">Could not play this recording.</string>
+</resources>

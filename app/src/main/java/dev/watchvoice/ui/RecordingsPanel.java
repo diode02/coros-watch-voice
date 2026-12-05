@@ -14,7 +14,6 @@ import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.res.ColorStateList;
-import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -33,6 +32,8 @@ import android.widget.Toast;
 
 import dev.watchvoice.R;
 import dev.watchvoice.storage.RecordingFiles;
+import dev.watchvoice.storage.RecordingLinks;
+import dev.watchvoice.storage.ShoppingStore;
 
 import org.json.JSONObject;
 
@@ -50,11 +51,15 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 
 final class RecordingsPanel {
     private final Activity activity;
     private final UiViews views;
     private final Runnable onSelectionChanged;
+    private final Consumer<String> openShopping;
+    private final RecordingPlayer player;
+    private Set<String> shoppingSources = Collections.emptySet();
     private final LinearLayout content;
     private final File directory;
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -67,14 +72,24 @@ final class RecordingsPanel {
     private ListView recordingList;
     private File[] files = new File[0];
     private String listSignature;
-    private MediaPlayer player;
-    private String playingName;
     private BaseAdapter recordingAdapter;
 
-    RecordingsPanel(Activity activity, UiViews views, Bundle state, Runnable onSelectionChanged) {
+    RecordingsPanel(
+            Activity activity,
+            UiViews views,
+            Bundle state,
+            Runnable onSelectionChanged,
+            Consumer<String> openShopping) {
         this.activity = activity;
         this.views = views;
         this.onSelectionChanged = onSelectionChanged;
+        this.openShopping = openShopping;
+        player =
+                new RecordingPlayer(
+                        () -> {
+                            if (recordingAdapter != null) recordingAdapter.notifyDataSetChanged();
+                        },
+                        () -> notice(activity.getString(R.string.recording_play_failed)));
         directory = RecordingFiles.directory(activity);
         if (state != null) {
             selecting = state.getBoolean("selecting");
@@ -198,12 +213,15 @@ final class RecordingsPanel {
                                 .append(speech.lastModified())
                                 .append(';');
                     }
+                    Set<String> sources = loadShoppingSources();
                     ui.post(
                             () -> {
                                 if (closed) return;
                                 refreshing = false;
                                 String next = signature.toString();
-                                if (!next.equals(listSignature)) {
+                                if (!next.equals(listSignature)
+                                        || !sources.equals(shoppingSources)) {
+                                    shoppingSources = sources;
                                     listSignature = next;
                                     files = fresh;
                                     Set<String> names = new HashSet<>();
@@ -215,6 +233,14 @@ final class RecordingsPanel {
                                 selectionViews();
                             });
                 });
+    }
+
+    private Set<String> loadShoppingSources() {
+        try {
+            return RecordingLinks.shoppingSources(ShoppingStore.items(activity));
+        } catch (IllegalStateException unreadableList) {
+            return Collections.emptySet();
+        }
     }
 
     private void selectionViews() {
@@ -290,7 +316,7 @@ final class RecordingsPanel {
                 DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
                         .format(new Date(ogg.lastModified()));
         String transcript = speech.optString("text", "").trim();
-        boolean playing = name.equals(playingName);
+        boolean playing = player.isPlaying(name);
         if (selecting) {
             CheckBox box = new CheckBox(activity);
             box.setChecked(checked);
@@ -306,7 +332,7 @@ final class RecordingsPanel {
                             playing ? "■" : "▶",
                             playing ? INK : ACCENT,
                             playing ? ACCENT : SELECTED,
-                            () -> play(ogg, audio));
+                            () -> player.toggle(name, audio));
             play.setTextSize(17);
             play.setContentDescription((playing ? "Stop" : "Play") + " recording from " + time);
             play.setPadding(0, 0, 0, 0);
@@ -333,6 +359,30 @@ final class RecordingsPanel {
         TextView detail = views.label(secondary, 13, MUTED);
         views.pad(detail, 0, 4, 0, 0);
         copy.addView(detail);
+        RecordingLinks.ActionStatus action =
+                RecordingLinks.actionStatus(speech, shoppingSources.contains(name));
+        if (action == RecordingLinks.ActionStatus.SHOPPING_ADDED && !selecting) {
+            Button open =
+                    views.action(
+                            activity.getString(R.string.recording_action_shopping_open),
+                            ACCENT,
+                            0,
+                            () -> openShopping.accept(name));
+            open.setTextSize(13);
+            open.setPadding(0, 0, views.dp(8), 0);
+            open.setContentDescription(activity.getString(R.string.recording_open_shopping));
+            copy.addView(open, new LinearLayout.LayoutParams(WRAP, WRAP));
+        } else {
+            int label =
+                    switch (action) {
+                        case SHOPPING_ADDED -> R.string.recording_action_shopping;
+                        case NOT_CONFIRMED -> R.string.recording_action_pending;
+                        case NONE -> R.string.recording_action_none;
+                    };
+            TextView status = views.label(activity.getString(label), 13, MUTED);
+            views.pad(status, 0, 4, 0, 0);
+            copy.addView(status);
+        }
         if (selecting) {
             entry.setOnClickListener(v -> toggleSelection(ogg));
             entry.setSelected(checked);
@@ -431,7 +481,7 @@ final class RecordingsPanel {
 
     private void delete(List<String> names) {
         if (deleting) return;
-        if (names.contains(playingName)) releasePlayer();
+        if (names.stream().anyMatch(player::isPlaying)) releasePlayer();
         deleting = true;
         selectionViews();
         filesIo.execute(
@@ -467,47 +517,7 @@ final class RecordingsPanel {
     }
 
     void releasePlayer() {
-        if (player != null) {
-            player.release();
-            player = null;
-        }
-        if (playingName != null) {
-            playingName = null;
-            if (recordingAdapter != null) recordingAdapter.notifyDataSetChanged();
-        }
-    }
-
-    private void play(File ogg, File audio) {
-        boolean wasPlaying = ogg.getName().equals(playingName);
-        releasePlayer();
-        if (wasPlaying) return;
-        try {
-            MediaPlayer next = new MediaPlayer();
-            player = next;
-            playingName = ogg.getName();
-            next.setDataSource(audio.getPath());
-            next.setOnPreparedListener(
-                    p -> {
-                        if (player == p) p.start();
-                    });
-            next.setOnCompletionListener(
-                    p -> {
-                        if (player == p) releasePlayer();
-                    });
-            next.setOnErrorListener(
-                    (p, a, b) -> {
-                        if (player == p) {
-                            releasePlayer();
-                            notice("Could not play this recording");
-                        }
-                        return true;
-                    });
-            next.prepareAsync();
-            recordingAdapter.notifyDataSetChanged();
-        } catch (Exception e) {
-            releasePlayer();
-            notice("Could not play this recording");
-        }
+        player.stop();
     }
 
     private void share(File file) {

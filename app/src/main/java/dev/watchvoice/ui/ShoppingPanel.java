@@ -4,11 +4,13 @@ import static dev.watchvoice.ui.UiViews.ACCENT;
 import static dev.watchvoice.ui.UiViews.CARD;
 import static dev.watchvoice.ui.UiViews.INK;
 import static dev.watchvoice.ui.UiViews.MUTED;
+import static dev.watchvoice.ui.UiViews.SELECTED;
 import static dev.watchvoice.ui.UiViews.TEXT;
 
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.res.ColorStateList;
+import android.graphics.Rect;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
@@ -21,16 +23,31 @@ import android.widget.Toast;
 
 import dev.watchvoice.R;
 import dev.watchvoice.groq.SpeechEngine;
+import dev.watchvoice.storage.RecordingFiles;
+import dev.watchvoice.storage.RecordingLinks;
 import dev.watchvoice.storage.ShoppingStore;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
+
 final class ShoppingPanel {
+    private record PlaybackButton(Button button, String source, String item) {}
+
     private final Activity activity;
     private final UiViews views;
     private final LinearLayout content;
     private final LinearLayout shopping;
+    private final ScrollView scroll;
+    private final TextView recordingContext;
+    private final RecordingPlayer player;
+    private final File recordingDirectory;
+    private final List<PlaybackButton> playbackButtons = new ArrayList<>();
+    private String focusedRecording;
+    private boolean scrollToRecording;
     private final TextView heard;
     private final TextView actionStatus;
     private final Button clearChecked;
@@ -41,7 +58,17 @@ final class ShoppingPanel {
         this.views = views;
         content = views.column();
 
-        ScrollView scroll = new ScrollView(activity);
+        recordingDirectory = RecordingFiles.directory(activity);
+        player =
+                new RecordingPlayer(
+                        this::refreshPlaybackButtons,
+                        () ->
+                                Toast.makeText(
+                                                activity,
+                                                R.string.recording_play_failed,
+                                                Toast.LENGTH_SHORT)
+                                        .show());
+        scroll = new ScrollView(activity);
         scroll.setFillViewport(true);
         content.addView(scroll);
         LinearLayout shoppingContent = views.column();
@@ -81,6 +108,10 @@ final class ShoppingPanel {
         addRow.addView(clearChecked);
         shoppingContent.addView(addRow);
         views.gap(shoppingContent, 10);
+        recordingContext = views.label("", 14, ACCENT);
+        views.pad(recordingContext, 8, 4, 8, 10);
+        recordingContext.setVisibility(View.GONE);
+        shoppingContent.addView(recordingContext);
         shopping = views.column();
         shoppingContent.addView(shopping);
     }
@@ -97,6 +128,47 @@ final class ShoppingPanel {
         updateItems();
     }
 
+    void focusRecording(String source) {
+        focusedRecording = source;
+        scrollToRecording = source != null;
+        shoppingSignature = "";
+    }
+
+    void releasePlayer() {
+        player.stop();
+    }
+
+    private void refreshPlaybackButtons() {
+        for (PlaybackButton link : playbackButtons) {
+            boolean playing = player.isPlaying(link.source());
+            link.button()
+                    .setText(
+                            playing
+                                    ? R.string.shopping_recording_stop
+                                    : R.string.shopping_recording_play);
+            link.button()
+                    .setContentDescription(
+                            activity.getString(
+                                    playing
+                                            ? R.string.shopping_recording_stop_for
+                                            : R.string.shopping_recording_play_for,
+                                    link.item()));
+        }
+    }
+
+    private void playRecording(String source) {
+        File audio = RecordingLinks.audioFor(recordingDirectory, source);
+        if (audio == null) {
+            player.stop();
+            shoppingSignature = "";
+            refresh();
+            Toast.makeText(activity, R.string.shopping_recording_unavailable, Toast.LENGTH_SHORT)
+                    .show();
+        } else {
+            player.toggle(source, audio);
+        }
+    }
+
     private void updateItems() {
         try {
             JSONArray items = ShoppingStore.items(activity);
@@ -104,6 +176,8 @@ final class ShoppingPanel {
             if (current.equals(shoppingSignature) && shopping.getChildCount() > 0) return;
             shoppingSignature = current;
             shopping.removeAllViews();
+            playbackButtons.clear();
+            View firstMatch = null;
             boolean checkedExists = false;
             if (items.length() == 0) {
                 TextView empty = views.label("Your shopping list is empty.", 15, MUTED);
@@ -116,7 +190,11 @@ final class ShoppingPanel {
                 boolean checked = item.optBoolean("checked");
                 checkedExists |= checked;
                 LinearLayout entry = views.row();
-                entry.setBackground(views.shape(CARD, 16));
+                String source = item.optString("source");
+                boolean linked = RecordingLinks.validSource(source);
+                boolean highlighted = source.equals(focusedRecording);
+                if (highlighted && firstMatch == null) firstMatch = entry;
+                entry.setBackground(views.shape(highlighted ? SELECTED : CARD, 16));
                 views.pad(entry, 10, 3, 7, 3);
                 CheckBox box = new CheckBox(activity);
                 box.setText(name);
@@ -134,10 +212,50 @@ final class ShoppingPanel {
                                 toast(e);
                             }
                         });
-                views.grow(entry, box);
+                LinearLayout itemContent = views.column();
+                itemContent.addView(box);
+                views.grow(entry, itemContent);
+                if (linked && RecordingLinks.audioFor(recordingDirectory, source) != null) {
+                    Button play =
+                            views.action(
+                                    activity.getString(R.string.shopping_recording_play),
+                                    ACCENT,
+                                    0,
+                                    () -> playRecording(source));
+                    entry.addView(play);
+                    playbackButtons.add(new PlaybackButton(play, source, name));
+                } else if (linked) {
+                    TextView unavailable =
+                            views.label(
+                                    activity.getString(R.string.shopping_recording_unavailable),
+                                    12,
+                                    MUTED);
+                    views.pad(unavailable, 8, 0, 0, 6);
+                    itemContent.addView(unavailable);
+                }
                 entry.addView(views.action("Edit", ACCENT, 0, () -> editItem(id, name)));
                 shopping.addView(entry);
                 views.gap(shopping, 6);
+            }
+            refreshPlaybackButtons();
+            recordingContext.setVisibility(focusedRecording == null ? View.GONE : View.VISIBLE);
+            if (focusedRecording != null) {
+                recordingContext.setText(
+                        firstMatch == null
+                                ? R.string.shopping_recording_items_removed
+                                : R.string.shopping_recording_section);
+            }
+            if (scrollToRecording) {
+                scrollToRecording = false;
+                View target = firstMatch == null ? recordingContext : firstMatch;
+                scroll.post(
+                        () -> {
+                            if (!target.isAttachedToWindow()) return;
+                            Rect bounds = new Rect();
+                            target.getDrawingRect(bounds);
+                            scroll.offsetDescendantRectToMyCoords(target, bounds);
+                            scroll.smoothScrollTo(0, Math.max(0, bounds.top - views.dp(8)));
+                        });
             }
             clearChecked.setEnabled(checkedExists);
             clearChecked.setAlpha(checkedExists ? 1f : .45f);

@@ -29,7 +29,8 @@ If the key uses non-default credentials, supply `WATCH_VOICE_STORE_PASSWORD`, `W
 1. Keep the watch connected in COROS. In Watch Voice, open **Settings** and enter your Groq key if it isn't already stored.
 2. In **Recordings**, tap **Connect**, then hold the watch's voice button and say, “Shopping, we’re out of oat milk and bananas.”
 3. Open **Shopping** to verify both items. Ambiguous, negated, unsupported, or interrupted commands do not change the list.
-4. Use **Select** or a recording’s menu to delete recordings. Deletion removes the local recording and transcript, not shopping items or copies shared elsewhere.
+4. Recordings show whether they added shopping items. Tap the Shopping arrow to jump to the linked items; in Shopping, use Play to hear a voice-added item's original recording.
+5. Use **Select** or a recording’s menu to delete recordings. Deletion removes the local recording and transcript, not shopping items or copies shared elsewhere. The clip link then shows that the original is unavailable.
 
 Once you tap **Connect**, Watch Voice retries automatically when the watch goes out of range or COROS loses the link. If Bluetooth is off, it waits until you turn it back on. **Disconnect** in the app or notification turns off retries. If Android stops Watch Voice, reopen the app to resume; it doesn’t start on its own after reboot or force-stop.
 
