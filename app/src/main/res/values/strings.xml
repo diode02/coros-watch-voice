@@ -12,4 +12,21 @@
     <string name="delete_selected">Delete selected</string>
     <string name="heard_transcript">Heard: “%1$s”</string>
     <string name="shopping_load_error">Could not load shopping list</string>
+    <string name="watch_connection_title">Watch connection</string>
+    <string name="watch_connect">Connect</string>
+    <string name="watch_disconnect">Disconnect</string>
+    <string name="watch_disconnected">Not connected</string>
+    <string name="watch_connecting">Connecting alongside COROS…</string>
+    <string name="watch_discovering">Finding watch services…</string>
+    <string name="watch_connected">Connected · press the watch voice button</string>
+    <string name="watch_bluetooth_off">Bluetooth is off · reconnects when it’s on</string>
+    <string name="watch_waiting_coros">Waiting for COROS to connect the watch</string>
+    <string name="watch_multiple_devices">Connect just one COROS watch</string>
+    <string name="watch_retrying">Watch unavailable</string>
+    <string name="watch_retry_with_delay">%1$s · retrying in %2$d s</string>
+    <string name="watch_reconnect_on">Auto-reconnect on</string>
+    <string name="watch_reconnect_off">Connect to keep the link active in the background</string>
+    <string name="watch_bluetooth_permission">Allow Bluetooth access to connect your watch.</string>
+    <string name="watch_start_failed">Couldn’t start the watch connection. Try again with the app open.</string>
+    <string name="watch_capture_save_failed">Connected · could not save the last recording</string>
 </resources>

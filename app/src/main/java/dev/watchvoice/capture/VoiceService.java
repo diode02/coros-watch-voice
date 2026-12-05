@@ -7,6 +7,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothGatt;
 import android.bluetooth.BluetoothGattCallback;
@@ -14,7 +15,10 @@ import android.bluetooth.BluetoothGattCharacteristic;
 import android.bluetooth.BluetoothGattService;
 import android.bluetooth.BluetoothManager;
 import android.bluetooth.BluetoothProfile;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.os.Handler;
@@ -23,6 +27,7 @@ import android.os.IBinder;
 import android.os.SystemClock;
 import android.util.Log;
 
+import dev.watchvoice.R;
 import dev.watchvoice.audio.OggOpus;
 import dev.watchvoice.groq.SpeechEngine;
 import dev.watchvoice.storage.RecordingFiles;
@@ -44,13 +49,47 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class VoiceService extends Service {
-    public static volatile String status = "Ready to connect";
+    public static volatile String status = "";
     public static volatile boolean running;
     public static volatile int notifications, voicePackets;
     private static final String TAG = "WatchVoice";
+    private static final String ACTION_STOP = "dev.watchvoice.action.STOP_CAPTURE";
+    private static final int NOTIFICATION_ID = 23;
+    private static final long CONNECTION_TIMEOUT_MS = 20_000;
+
+    public static boolean connectionRequested(Context context) {
+        return context.getSharedPreferences("watch_connection", MODE_PRIVATE)
+                .getBoolean("enabled", false);
+    }
+
+    public static void setConnectionRequested(Context context, boolean requested) {
+        context.getSharedPreferences("watch_connection", MODE_PRIVATE)
+                .edit()
+                .putBoolean("enabled", requested)
+                .apply();
+    }
+
     private HandlerThread thread;
     private Handler worker;
+    // All link/recording fields and timers are owned by the Bluetooth worker.
     private BluetoothGatt gatt;
+    private boolean linkReady;
+    private final ReconnectBackoff retryDelay = new ReconnectBackoff();
+    private final Runnable reconnect = this::connect;
+    private final Runnable connectionTimeout = this::onConnectionTimeout;
+    private boolean adapterListenerRegistered;
+    private final BroadcastReceiver adapterListener =
+            new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    if (BluetoothAdapter.ACTION_STATE_CHANGED.equals(intent.getAction())) {
+                        // The Bluetooth framework sends this broadcast from its own process. Query
+                        // the
+                        // actual adapter on our worker instead of trusting broadcast extras.
+                        worker.post(VoiceService.this::onAdapterStateChanged);
+                    }
+                }
+            };
     private RecordingProcessor processor;
     private final ExecutorService decoder = Executors.newSingleThreadExecutor();
     private OggOpus recording;
@@ -72,9 +111,12 @@ public final class VoiceService extends Service {
                         this,
                         this::log,
                         message -> {
-                            if (!stopping)
-                                getSystemService(NotificationManager.class)
-                                        .notify(23, notification(message));
+                            worker.post(
+                                    () -> {
+                                        if (!stopping && linkReady && recording == null) {
+                                            updateNotification(message);
+                                        }
+                                    });
                         });
         decoder.submit(
                 () -> {
@@ -98,7 +140,7 @@ public final class VoiceService extends Service {
                         0,
                         new Intent(this, MainActivity.class),
                         PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        Intent stop = new Intent(this, VoiceService.class).setAction("stop");
+        Intent stop = new Intent(this, VoiceService.class).setAction(ACTION_STOP);
         PendingIntent end =
                 PendingIntent.getService(
                         this,
@@ -107,30 +149,58 @@ public final class VoiceService extends Service {
                         PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         return new Notification.Builder(this, "watch_voice")
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                .setContentTitle("Watch Voice")
+                .setContentTitle(getString(R.string.app_name))
                 .setContentText(message)
                 .setOngoing(true)
                 .setContentIntent(open)
-                .addAction(new Notification.Action.Builder(null, "Stop", end).build())
+                .addAction(
+                        new Notification.Action.Builder(
+                                        null, getString(R.string.watch_disconnect), end)
+                                .build())
                 .build();
     }
 
+    @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent != null && "stop".equals(intent.getAction())) {
+        if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+            setConnectionRequested(this, false);
             stopSelf();
             return START_NOT_STICKY;
         }
-        startForeground(
-                23,
-                notification("Connecting to your watch"),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
+        if (!connectionRequested(this) || !canConnect()) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         if (!running) {
+            status = getString(R.string.watch_connecting);
+            try {
+                startForeground(
+                        NOTIFICATION_ID,
+                        notification(status),
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
+            } catch (SecurityException | IllegalStateException unavailable) {
+                log(
+                        "Could not start foreground capture: "
+                                + unavailable.getClass().getSimpleName());
+                stopSelf();
+                return START_NOT_STICKY;
+            }
+            registerReceiver(
+                    adapterListener,
+                    new IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
+                    Context.RECEIVER_EXPORTED);
+            adapterListenerRegistered = true;
             running = true;
             notifications = 0;
             voicePackets = 0;
-            worker.post(this::connect);
+            worker.post(reconnect);
         }
         return START_NOT_STICKY;
+    }
+
+    private boolean canConnect() {
+        return checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)
+                == PackageManager.PERMISSION_GRANTED;
     }
 
     private synchronized void log(String message) {
@@ -149,141 +219,233 @@ public final class VoiceService extends Service {
         }
     }
 
-    private void state(String value) {
-        status = value;
-        log(value);
-        if (!stopping) getSystemService(NotificationManager.class).notify(23, notification(value));
+    private void updateNotification(String value) {
+        getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, notification(value));
     }
 
-    @SuppressLint("MissingPermission") // Checked here and before starting the foreground service.
+    private void state(String value) {
+        if (stopping) return;
+        status = value;
+        log(value);
+        updateNotification(value);
+    }
+
+    private BluetoothAdapter adapter() {
+        BluetoothManager manager = getSystemService(BluetoothManager.class);
+        return manager == null ? null : manager.getAdapter();
+    }
+
+    @SuppressLint("MissingPermission") // canConnect() is checked before each connection attempt.
     private void connect() {
-        if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)
-                != PackageManager.PERMISSION_GRANTED) {
-            state("Allow Bluetooth access, then try again");
+        worker.removeCallbacks(reconnect);
+        if (stopping || gatt != null) return;
+        if (!canConnect()) {
             stopSelf();
             return;
         }
+
+        BluetoothAdapter bluetooth = adapter();
+        if (bluetooth == null || !bluetooth.isEnabled()) {
+            state(getString(R.string.watch_bluetooth_off));
+            return; // A Bluetooth state change will wake the worker again.
+        }
+
         try {
             BluetoothManager manager = getSystemService(BluetoothManager.class);
-            if (manager.getAdapter() == null || !manager.getAdapter().isEnabled()) {
-                state("Turn on Bluetooth, then connect again");
-                stopSelf();
-                return;
-            }
             List<BluetoothDevice> matches = new ArrayList<>();
             for (BluetoothDevice device : manager.getConnectedDevices(BluetoothProfile.GATT)) {
                 String name = device.getName();
-                if (name != null
-                        && (name.toUpperCase(Locale.ROOT).contains("COROS")
-                                || name.toUpperCase(Locale.ROOT).contains("APEX")))
-                    matches.add(device);
+                if (name != null) {
+                    String normalized = name.toUpperCase(Locale.ROOT);
+                    if (normalized.contains("COROS") || normalized.contains("APEX")) {
+                        matches.add(device);
+                    }
+                }
             }
             log("Connected COROS candidates: " + matches.size());
             if (matches.size() != 1) {
-                state(
+                scheduleRetry(
                         matches.isEmpty()
-                                ? "Open COROS and connect your watch, then try again"
-                                : "More than one COROS watch is connected");
-                stopSelf();
+                                ? R.string.watch_waiting_coros
+                                : R.string.watch_multiple_devices);
                 return;
             }
-            state("Connecting alongside COROS…");
+            state(getString(R.string.watch_connecting));
             gatt = matches.get(0).connectGatt(this, false, callback, BluetoothDevice.TRANSPORT_LE);
-            worker.postDelayed(
-                    () -> {
-                        if (!stopping && status.equals("Connecting alongside COROS…")) {
-                            state("Connection timed out. Reconnect in COROS and try again.");
-                            stopSelf();
-                        }
-                    },
-                    20000);
-        } catch (Exception e) {
-            state("Connection failed: " + e.getClass().getSimpleName());
-            stopSelf();
+            if (gatt == null) {
+                scheduleRetry(R.string.watch_retrying);
+                return;
+            }
+            // Covers both the GATT connection and service discovery, even if callbacks never
+            // arrive.
+            worker.postDelayed(connectionTimeout, CONNECTION_TIMEOUT_MS);
+        } catch (RuntimeException e) {
+            log("GATT connection failed: " + e.getClass().getSimpleName());
+            if (!canConnect()) stopSelf();
+            else restartLink("Connection failed");
         }
     }
 
-    @SuppressLint(
-            "MissingPermission") // Callbacks are registered only after the Bluetooth permission
-    // check.
+    private void onConnectionTimeout() {
+        if (!stopping && gatt != null && !linkReady) restartLink("Connection timed out");
+    }
+
+    private void onAdapterStateChanged() {
+        if (stopping) return;
+        BluetoothAdapter bluetooth = adapter();
+        if (bluetooth == null || !bluetooth.isEnabled()) {
+            worker.removeCallbacks(reconnect);
+            closeGatt();
+            finishRecording("Bluetooth turned off");
+            retryDelay.reset();
+            state(getString(R.string.watch_bluetooth_off));
+        } else if (gatt == null) {
+            retryDelay.reset();
+            connect();
+        }
+    }
+
+    private void scheduleRetry(int summary) {
+        worker.removeCallbacks(reconnect);
+        if (stopping) return;
+        BluetoothAdapter bluetooth = adapter();
+        if (bluetooth == null || !bluetooth.isEnabled()) {
+            state(getString(R.string.watch_bluetooth_off));
+            return;
+        }
+        int delay = retryDelay.nextDelaySeconds();
+        state(getString(R.string.watch_retry_with_delay, getString(summary), delay));
+        worker.postDelayed(reconnect, delay * 1000L);
+    }
+
+    private void restartLink(String reason) {
+        log(reason);
+        closeGatt();
+        finishRecording(reason);
+        scheduleRetry(R.string.watch_retrying);
+    }
+
+    @SuppressLint("MissingPermission") // close must tolerate permission removal after connect.
+    private void closeGatt() {
+        worker.removeCallbacks(connectionTimeout);
+        BluetoothGatt old = gatt;
+        gatt = null; // Reject callbacks for this client before asking the platform to close it.
+        linkReady = false;
+        if (old != null) {
+            try {
+                old.close();
+            } catch (RuntimeException e) {
+                log("Closing GATT client failed: " + e.getClass().getSimpleName());
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission") // These callbacks apply only to an active, checked client.
     private final BluetoothGattCallback callback =
             new BluetoothGattCallback() {
-                public void onConnectionStateChange(BluetoothGatt g, int result, int newState) {
+                @Override
+                public void onConnectionStateChange(
+                        BluetoothGatt client, int result, int newState) {
                     worker.post(
                             () -> {
-                                if (stopping) return;
+                                if (stopping || client != gatt) return;
                                 log("GATT connection status=" + result + " state=" + newState);
-                                if (result == BluetoothGatt.GATT_SUCCESS
-                                        && newState == BluetoothProfile.STATE_CONNECTED) {
-                                    state("Finding watch services…");
-                                    if (!g.discoverServices()) {
-                                        state("Service discovery could not start");
-                                        stopSelf();
-                                    }
-                                } else if (newState == BluetoothProfile.STATE_DISCONNECTED
-                                        || result != BluetoothGatt.GATT_SUCCESS) {
-                                    finishRecording("Watch disconnected");
-                                    state("Watch disconnected. Tap Connect watch to retry.");
-                                    stopSelf();
+                                if (result != BluetoothGatt.GATT_SUCCESS
+                                        || newState == BluetoothProfile.STATE_DISCONNECTED) {
+                                    restartLink("Watch disconnected");
+                                    return;
+                                }
+                                if (newState != BluetoothProfile.STATE_CONNECTED || linkReady)
+                                    return;
+                                state(getString(R.string.watch_discovering));
+                                try {
+                                    if (!client.discoverServices())
+                                        restartLink("Service discovery could not start");
+                                } catch (RuntimeException e) {
+                                    restartLink("Service discovery could not start");
                                 }
                             });
                 }
 
-                public void onServicesDiscovered(BluetoothGatt g, int result) {
+                @Override
+                public void onServicesDiscovered(BluetoothGatt client, int result) {
                     worker.post(
                             () -> {
-                                if (stopping) return;
+                                if (stopping || client != gatt || linkReady) return;
                                 if (result != BluetoothGatt.GATT_SUCCESS) {
-                                    state("Service discovery failed: " + result);
-                                    stopSelf();
+                                    restartLink("Service discovery failed: " + result);
                                     return;
                                 }
                                 int registered = 0;
-                                for (BluetoothGattService s : g.getServices()) {
-                                    log("SERVICE " + s.getUuid());
-                                    for (BluetoothGattCharacteristic c : s.getCharacteristics()) {
-                                        int properties = c.getProperties();
-                                        log(
-                                                "CHAR "
-                                                        + c.getUuid()
-                                                        + " handle="
-                                                        + c.getInstanceId()
-                                                        + " properties="
-                                                        + properties);
-                                        if ((properties
-                                                        & (BluetoothGattCharacteristic
-                                                                        .PROPERTY_NOTIFY
-                                                                | BluetoothGattCharacteristic
-                                                                        .PROPERTY_INDICATE))
-                                                != 0) {
-                                            // Register only this app's callback. COROS already
-                                            // enables the remote CCCD.
-                                            boolean ok = g.setCharacteristicNotification(c, true);
-                                            log("REGISTER " + c.getUuid() + " result=" + ok);
-                                            if (ok) registered++;
+                                try {
+                                    for (BluetoothGattService service : client.getServices()) {
+                                        log("SERVICE " + service.getUuid());
+                                        for (BluetoothGattCharacteristic characteristic :
+                                                service.getCharacteristics()) {
+                                            int properties = characteristic.getProperties();
+                                            log(
+                                                    "CHAR "
+                                                            + characteristic.getUuid()
+                                                            + " handle="
+                                                            + characteristic.getInstanceId()
+                                                            + " properties="
+                                                            + properties);
+                                            if ((properties
+                                                            & (BluetoothGattCharacteristic
+                                                                            .PROPERTY_NOTIFY
+                                                                    | BluetoothGattCharacteristic
+                                                                            .PROPERTY_INDICATE))
+                                                    != 0) {
+                                                // Only this app's local callback. COROS enables the
+                                                // remote CCCD.
+                                                boolean ok =
+                                                        client.setCharacteristicNotification(
+                                                                characteristic, true);
+                                                log(
+                                                        "REGISTER "
+                                                                + characteristic.getUuid()
+                                                                + " result="
+                                                                + ok);
+                                                if (ok) registered++;
+                                            }
                                         }
                                     }
+                                } catch (RuntimeException e) {
+                                    restartLink("Could not subscribe to watch notifications");
+                                    return;
                                 }
                                 if (registered == 0) {
-                                    state("No watch notification channels found");
-                                    stopSelf();
-                                } else state("Connected · press the watch voice button");
+                                    restartLink("No watch notification channels found");
+                                    return;
+                                }
+                                worker.removeCallbacks(connectionTimeout);
+                                retryDelay.reset();
+                                linkReady = true;
+                                state(getString(R.string.watch_connected));
                             });
                 }
 
+                @Override
                 public void onCharacteristicChanged(
-                        BluetoothGatt g, BluetoothGattCharacteristic c, byte[] value) {
+                        BluetoothGatt client,
+                        BluetoothGattCharacteristic characteristic,
+                        byte[] value) {
                     byte[] copy = value.clone();
-                    String uuid = c.getUuid().toString();
-                    int handle = c.getInstanceId();
-                    worker.post(() -> receive(uuid, handle, copy));
+                    String uuid = characteristic.getUuid().toString();
+                    int handle = characteristic.getInstanceId();
+                    worker.post(
+                            () -> {
+                                if (!stopping && linkReady && client == gatt)
+                                    receive(uuid, handle, copy);
+                            });
                 }
 
+                @Override
                 @SuppressWarnings("deprecation")
                 public void onCharacteristicChanged(
-                        BluetoothGatt g, BluetoothGattCharacteristic c) {
-                    byte[] data = c.getValue();
-                    if (data != null) onCharacteristicChanged(g, c, data);
+                        BluetoothGatt client, BluetoothGattCharacteristic characteristic) {
+                    byte[] data = characteristic.getValue();
+                    if (data != null) onCharacteristicChanged(client, characteristic, data);
                 }
             };
 
@@ -375,10 +537,9 @@ public final class VoiceService extends Service {
                     file.write(info.toString(2).getBytes(StandardCharsets.UTF_8));
                 }
             }
-            state(
-                    (complete ? "Saved recording" : "Saved partial recording")
-                            + " · "
-                            + String.format(Locale.US, "%.1f s", frames * 0.005));
+            if (linkReady && !stopping) {
+                state(getString(R.string.watch_connected));
+            }
             log(
                     "SAVED file="
                             + output.getName()
@@ -392,7 +553,8 @@ public final class VoiceService extends Service {
                             + complete);
             decoder.execute(() -> processor.process(output, usableForShopping));
         } catch (Exception e) {
-            state("Could not save recording: " + e.getMessage());
+            log("Could not save recording: " + e.getMessage());
+            if (linkReady && !stopping) state(getString(R.string.watch_capture_save_failed));
         }
     }
 
@@ -400,25 +562,20 @@ public final class VoiceService extends Service {
         return null;
     }
 
-    @SuppressLint("MissingPermission") // Closing an existing GATT connection during cleanup.
+    @Override
     public void onDestroy() {
         stopping = true;
         running = false;
+        status = "";
+        if (adapterListenerRegistered) unregisterReceiver(adapterListener);
         worker.post(
                 () -> {
+                    worker.removeCallbacks(reconnect);
+                    closeGatt();
                     finishRecording("Stopped early");
-                    if (gatt != null) {
-                        try {
-                            gatt.close();
-                        } catch (SecurityException ignored) {
-                        }
-                        gatt = null;
-                    }
                     decoder.shutdown();
                     worker.removeCallbacksAndMessages(null);
                     thread.quitSafely();
-                    if (status.startsWith("Connected") || status.startsWith("Recording"))
-                        status = "Disconnected";
                     log("Capture service stopped");
                 });
         stopForeground(STOP_FOREGROUND_REMOVE);

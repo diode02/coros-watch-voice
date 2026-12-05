@@ -29,7 +29,7 @@ import java.util.ArrayList;
 
 public final class MainActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private TextView status, recordingsTab, shoppingTab;
+    private TextView status, connectionHint, recordingsTab, shoppingTab;
     private LinearLayout library;
     private ShoppingPanel shoppingPanel;
     private RecordingsPanel recordingsPanel;
@@ -95,22 +95,17 @@ public final class MainActivity extends Activity {
         panel.addView(card);
         LinearLayout connectionRow = views.row();
         LinearLayout connectionCopy = views.column();
-        connectionCopy.addView(views.title("Watch connection", 16));
+        connectionCopy.addView(views.title(getString(R.string.watch_connection_title), 16));
         status = views.label("", 13, MUTED);
         views.pad(status, 0, 4, 8, 2);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         connectionCopy.addView(status);
+        connectionHint = views.label("", 12, MUTED);
+        views.pad(connectionHint, 0, 0, 8, 2);
+        connectionCopy.addView(connectionHint);
         views.grow(connectionRow, connectionCopy);
         connection =
-                views.action(
-                        "Connect",
-                        INK,
-                        ACCENT,
-                        () -> {
-                            if (VoiceService.running) {
-                                stopService(new Intent(this, VoiceService.class));
-                                update();
-                            } else startCapture();
-                        });
+                views.action(getString(R.string.watch_connect), INK, ACCENT, this::toggleCapture);
         connectionRow.addView(connection);
         card.addView(connectionRow);
         views.gap(panel, 9);
@@ -178,37 +173,67 @@ public final class MainActivity extends Activity {
         backRegistered = needsBack;
     }
 
-    private void startCapture() {
-        ArrayList<String> permissions = new ArrayList<>();
-        if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)
-                != PackageManager.PERMISSION_GRANTED)
-            permissions.add(Manifest.permission.BLUETOOTH_CONNECT);
-        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
-                != PackageManager.PERMISSION_GRANTED)
-            permissions.add(Manifest.permission.POST_NOTIFICATIONS);
-        if (!permissions.isEmpty()) {
-            requestPermissions(permissions.toArray(new String[0]), 5);
+    private static final int CAPTURE_PERMISSION_REQUEST = 5;
+
+    private boolean hasBluetoothPermission() {
+        return checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void toggleCapture() {
+        if (VoiceService.connectionRequested(this)) {
+            VoiceService.setConnectionRequested(this, false);
+            stopService(new Intent(this, VoiceService.class));
+            update();
             return;
         }
+        requestCapture();
+    }
+
+    private void requestCapture() {
+        ArrayList<String> permissions = new ArrayList<>();
+        if (!hasBluetoothPermission()) permissions.add(Manifest.permission.BLUETOOTH_CONNECT);
+        if (!getPreferences(MODE_PRIVATE).getBoolean("asked_notifications", false)
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED) {
+            permissions.add(Manifest.permission.POST_NOTIFICATIONS);
+            getPreferences(MODE_PRIVATE).edit().putBoolean("asked_notifications", true).apply();
+        }
+        if (!permissions.isEmpty()) {
+            requestPermissions(permissions.toArray(new String[0]), CAPTURE_PERMISSION_REQUEST);
+        } else {
+            startCapture(true);
+        }
+    }
+
+    private void startCapture(boolean explicitChoice) {
+        if (!hasBluetoothPermission()) return;
+        if (explicitChoice) VoiceService.setConnectionRequested(this, true);
         try {
             startForegroundService(new Intent(this, VoiceService.class));
-        } catch (Exception e) {
-            Toast.makeText(this, "Could not start: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        } catch (IllegalStateException | SecurityException e) {
+            if (explicitChoice) VoiceService.setConnectionRequested(this, false);
+            Toast.makeText(this, R.string.watch_start_failed, Toast.LENGTH_LONG).show();
         }
+        update();
     }
 
     @Override
     public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(code, permissions, results);
-        if (code == 5
-                && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)
-                        == PackageManager.PERMISSION_GRANTED)
-            startForegroundService(new Intent(this, VoiceService.class));
+        if (code != CAPTURE_PERMISSION_REQUEST) return;
+        if (hasBluetoothPermission()) startCapture(true);
+        else Toast.makeText(this, R.string.watch_bluetooth_permission, Toast.LENGTH_LONG).show();
     }
 
     @Override
     public void onResume() {
         super.onResume();
+        if (VoiceService.connectionRequested(this) && !VoiceService.running) {
+            // Foreground-only restore respects Android background service start restrictions.
+            if (hasBluetoothPermission()) startCapture(false);
+            else VoiceService.setConnectionRequested(this, false);
+        }
         ui.post(refresh);
     }
 
@@ -227,8 +252,18 @@ public final class MainActivity extends Activity {
     }
 
     private void update() {
-        status.setText(VoiceService.status);
-        connection.setText(VoiceService.running ? "Disconnect" : "Connect");
+        boolean requested = VoiceService.connectionRequested(this);
+        String detail =
+                !requested
+                        ? getString(R.string.watch_disconnected)
+                        : VoiceService.running
+                                ? VoiceService.status
+                                : getString(R.string.watch_connecting);
+        if (!detail.contentEquals(status.getText())) status.setText(detail);
+        int action = requested ? R.string.watch_disconnect : R.string.watch_connect;
+        if (!getString(action).contentEquals(connection.getText())) connection.setText(action);
+        int hint = requested ? R.string.watch_reconnect_on : R.string.watch_reconnect_off;
+        if (!getString(hint).contentEquals(connectionHint.getText())) connectionHint.setText(hint);
         if (showShopping) shoppingPanel.refresh();
         else recordingsPanel.refresh();
     }

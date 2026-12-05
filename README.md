@@ -31,4 +31,6 @@ If the key uses non-default credentials, supply `WATCH_VOICE_STORE_PASSWORD`, `W
 3. Open **Shopping** to verify both items. Ambiguous, negated, unsupported, or interrupted commands do not change the list.
 4. Use **Select** or a recording’s menu to delete recordings. Deletion removes the local recording and transcript, not shopping items or copies shared elsewhere.
 
+Once you tap **Connect**, Watch Voice retries automatically when the watch goes out of range or COROS loses the link. If Bluetooth is off, it waits until you turn it back on. **Disconnect** in the app or notification turns off retries. If Android stops Watch Voice, reopen the app to resume; it doesn’t start on its own after reboot or force-stop.
+
 Audio goes to Groq Whisper. Every non-empty transcript goes to Groq GPT-OSS 20B for action routing; the app validates the decision and performs the supported action locally. Internet is required. The Groq key lives in Android app-private storage. See [architecture and verification](docs/architecture.md).
