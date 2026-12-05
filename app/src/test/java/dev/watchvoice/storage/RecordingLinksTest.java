@@ -70,4 +70,16 @@ public final class RecordingLinksTest {
                                 .put(new JSONObject().put("source", "../" + source))
                                 .put(new JSONObject().put("source", ""))));
     }
+
+    @Test
+    public void remindersRequireAnActuallyPerformedAction() throws Exception {
+        assertEquals(
+                RecordingLinks.ActionStatus.REMINDER_SET,
+                RecordingLinks.actionStatus(
+                        new JSONObject().put("performedAction", "reminder.create"), false));
+        assertEquals(
+                RecordingLinks.ActionStatus.NONE,
+                RecordingLinks.actionStatus(
+                        new JSONObject().put("decision", "reminder.create"), false));
+    }
 }

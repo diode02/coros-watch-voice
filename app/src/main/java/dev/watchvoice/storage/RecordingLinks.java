@@ -12,17 +12,21 @@ import java.util.Set;
 public final class RecordingLinks {
     public static final String PERFORMED_ACTION = "performedAction";
     public static final String SHOPPING_ADD = "shopping.add";
+    public static final String REMINDER_CREATE = "reminder.create";
 
     private RecordingLinks() {}
 
     public enum ActionStatus {
         SHOPPING_ADDED,
+        REMINDER_SET,
         NOT_CONFIRMED,
         NONE
     }
 
     public static ActionStatus actionStatus(JSONObject speech, boolean linkedToShopping) {
         String outcome = speech.optString("action", "");
+        if (REMINDER_CREATE.equals(speech.optString(PERFORMED_ACTION)))
+            return ActionStatus.REMINDER_SET;
         // Existing item linkage can recover a successful save if transcript metadata was not saved.
         if (linkedToShopping
                 || SHOPPING_ADD.equals(speech.optString(PERFORMED_ACTION))

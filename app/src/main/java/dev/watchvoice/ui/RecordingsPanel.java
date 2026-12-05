@@ -58,6 +58,7 @@ final class RecordingsPanel {
     private final UiViews views;
     private final Runnable onSelectionChanged;
     private final Consumer<String> openShopping;
+    private final Consumer<String> openReminder;
     private final RecordingPlayer player;
     private Set<String> shoppingSources = Collections.emptySet();
     private final LinearLayout content;
@@ -79,11 +80,13 @@ final class RecordingsPanel {
             UiViews views,
             Bundle state,
             Runnable onSelectionChanged,
-            Consumer<String> openShopping) {
+            Consumer<String> openShopping,
+            Consumer<String> openReminder) {
         this.activity = activity;
         this.views = views;
         this.onSelectionChanged = onSelectionChanged;
         this.openShopping = openShopping;
+        this.openReminder = openReminder;
         player =
                 new RecordingPlayer(
                         () -> {
@@ -361,21 +364,30 @@ final class RecordingsPanel {
         copy.addView(detail);
         RecordingLinks.ActionStatus action =
                 RecordingLinks.actionStatus(speech, shoppingSources.contains(name));
-        if (action == RecordingLinks.ActionStatus.SHOPPING_ADDED && !selecting) {
+        boolean shoppingAction = action == RecordingLinks.ActionStatus.SHOPPING_ADDED;
+        boolean reminderAction = action == RecordingLinks.ActionStatus.REMINDER_SET;
+        if ((shoppingAction || reminderAction) && !selecting) {
             Button open =
                     views.action(
-                            activity.getString(R.string.recording_action_shopping_open),
+                            activity.getString(
+                                    shoppingAction
+                                            ? R.string.recording_action_shopping_open
+                                            : R.string.recording_action_reminder_open),
                             ACCENT,
                             0,
-                            () -> openShopping.accept(name));
+                            () -> (shoppingAction ? openShopping : openReminder).accept(name));
             open.setTextSize(13);
-            open.setPadding(0, 0, views.dp(8), 0);
-            open.setContentDescription(activity.getString(R.string.recording_open_shopping));
-            copy.addView(open, new LinearLayout.LayoutParams(WRAP, WRAP));
+            open.setContentDescription(
+                    activity.getString(
+                            shoppingAction
+                                    ? R.string.recording_open_shopping
+                                    : R.string.recording_open_reminder));
+            copy.addView(open);
         } else {
             int label =
                     switch (action) {
                         case SHOPPING_ADDED -> R.string.recording_action_shopping;
+                        case REMINDER_SET -> R.string.recording_action_reminder;
                         case NOT_CONFIRMED -> R.string.recording_action_pending;
                         case NONE -> R.string.recording_action_none;
                     };

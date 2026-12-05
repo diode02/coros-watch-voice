@@ -55,7 +55,7 @@ public final class GroqActionsTest {
                         .getJSONObject("properties")
                         .getJSONObject("decision")
                         .getJSONArray("anyOf");
-        check(variants.length() == 2, "only supported options");
+        check(variants.length() == 3, "only supported options");
         String add =
                 "{\"decision\":{\"action\":\"shopping.add\",\"items\":[\" oat milk \",\"2"
                         + " bananas\",\"OAT MILK\"]}}";
@@ -78,5 +78,35 @@ public final class GroqActionsTest {
         reject(
                 "{\"decision\":{\"action\":\"shopping.add\",\"items\":[\"milk\"],\"extra\":true}}",
                 "stop");
+    }
+
+    @Test
+    public void reminderRequiresOnlyExplicitValidRelativeArgs() throws Exception {
+        JSONObject action =
+                new JSONObject()
+                        .put("action", "reminder.create")
+                        .put("message", "  Stretch ")
+                        .put("delaySeconds", 1200);
+        VoiceAction.Decision decision =
+                GroqActions.response(
+                        wrap(new JSONObject().put("decision", action).toString(), "stop"));
+        check(
+                decision.action == VoiceAction.REMINDER_CREATE
+                        && decision.delaySeconds == 1200
+                        && "Stretch".equals(decision.reminderMessage)
+                        && decision.items.isEmpty(),
+                "valid reminder");
+        for (Object delay :
+                new Object[] {0, -1, 604801, "1200", 1.5, 604800000000L, JSONObject.NULL}) {
+            action.put("delaySeconds", delay);
+            reject(new JSONObject().put("decision", action).toString(), "stop");
+        }
+        action.put("delaySeconds", 1200);
+        for (Object message : new Object[] {"", "\n", "x".repeat(201), JSONObject.NULL}) {
+            action.put("message", message);
+            reject(new JSONObject().put("decision", action).toString(), "stop");
+        }
+        action.put("message", "Stretch").put("extra", true);
+        reject(new JSONObject().put("decision", action).toString(), "stop");
     }
 }

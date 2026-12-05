@@ -36,6 +36,12 @@ If the key uses non-default credentials, supply `WATCH_VOICE_STORE_PASSWORD`, `W
 
 Once you tap **Connect**, Watch Voice retries automatically when the watch goes out of range or COROS loses the link. If Bluetooth is off, it waits until you turn it back on. **Disconnect** in the app or notification turns off retries. If Android stops Watch Voice, reopen the app to resume; it doesn’t start on its own after reboot or force-stop.
 
+### Voice reminders
+
+Say “Remind me in 20 minutes to stretch” and look for the entry in **Reminders**. Tap **Reminder set ›** on a recording to jump to its reminder; use **Cancel** in the list to stop a pending reminder. This version supports one explicit delay per recording, from one second to seven days, not dates, clock times, or recurring reminders.
+
+Notifications are delivered by the phone. Enable Watch Voice notifications to receive them. **Allow precise timing** opens Android’s optional Alarms & reminders setting; without it, Android may deliver later. A reminder already scheduled does not need the watch or network to remain connected.
+
 Audio goes to Groq Whisper. Every non-empty transcript goes to Groq GPT-OSS 20B for action routing; the app validates the decision and performs the supported action locally. Internet is required. The Groq key lives in Android app-private storage. See [architecture and verification](docs/architecture.md).
 
 ## License

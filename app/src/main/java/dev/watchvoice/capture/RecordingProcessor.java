@@ -6,6 +6,7 @@ import dev.watchvoice.audio.WavDecoder;
 import dev.watchvoice.groq.GroqActions;
 import dev.watchvoice.groq.SpeechEngine;
 import dev.watchvoice.groq.VoiceAction;
+import dev.watchvoice.reminders.VoiceReminders;
 import dev.watchvoice.storage.RecordingFiles;
 import dev.watchvoice.storage.RecordingLinks;
 import dev.watchvoice.storage.ShoppingStore;
@@ -98,6 +99,32 @@ final class RecordingProcessor {
                                     outcome = "Could not add shopping items; transcript saved";
                                     log.accept(
                                             "Shopping save failed: "
+                                                    + e.getClass().getSimpleName());
+                                }
+                                break;
+                            case REMINDER_CREATE:
+                                try {
+                                    VoiceReminders.Result set =
+                                            VoiceReminders.create(
+                                                    context,
+                                                    decision.reminderMessage,
+                                                    decision.delaySeconds,
+                                                    output.getName());
+                                    if (set == VoiceReminders.Result.ALREADY_EXISTS)
+                                        outcome = "A reminder already exists for this recording";
+                                    else {
+                                        performedAction = RecordingLinks.REMINDER_CREATE;
+                                        outcome =
+                                                set == VoiceReminders.Result.SET
+                                                        ? "Reminder set: "
+                                                                + decision.reminderMessage
+                                                        : "Reminder set; turn on notifications in"
+                                                              + " Reminders";
+                                    }
+                                } catch (Exception e) {
+                                    outcome = "Could not set reminder; transcript saved";
+                                    log.accept(
+                                            "Reminder save failed: "
                                                     + e.getClass().getSimpleName());
                                 }
                                 break;
