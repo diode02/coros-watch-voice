@@ -2,6 +2,8 @@
 
 An Android companion for capturing COROS watch voice recordings and adding items to a shopping list. Watch Voice runs alongside the COROS app; it does not replace it.
 
+Watch Voice is an unofficial companion. It is not affiliated with or endorsed by COROS.
+
 ## Develop
 
 Requirements: JDK 17, Android SDK Platform 35, and Android Studio or the Android command-line tools. On a new machine, run `sdkmanager "platforms;android-35" "build-tools;35.0.0"` and accept the SDK licenses. Open this folder in Android Studio, or from the terminal:
@@ -35,3 +37,7 @@ If the key uses non-default credentials, supply `WATCH_VOICE_STORE_PASSWORD`, `W
 Once you tap **Connect**, Watch Voice retries automatically when the watch goes out of range or COROS loses the link. If Bluetooth is off, it waits until you turn it back on. **Disconnect** in the app or notification turns off retries. If Android stops Watch Voice, reopen the app to resume; it doesn’t start on its own after reboot or force-stop.
 
 Audio goes to Groq Whisper. Every non-empty transcript goes to Groq GPT-OSS 20B for action routing; the app validates the decision and performs the supported action locally. Internet is required. The Groq key lives in Android app-private storage. See [architecture and verification](docs/architecture.md).
+
+## License
+
+Watch Voice is released under the [MIT License](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for the bundled Gradle Wrapper.
