@@ -1,0 +1,35 @@
+# IDE and local SDK
+/.idea/
+*.iml
+/local.properties
+.DS_Store
+
+# Gradle and generated packages
+.gradle/
+build/
+*.apk
+*.aab
+*.apks
+captures/
+*/test-results/
+hs_err_pid*
+.kotlin/
+
+# Local credentials and device data
+.env
+.env.*
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+*keystore.properties
+/signing/
+groq-api-key
+*.ogg
+*.opus
+*.wav
+*.log
+
+# Keep the pinned Gradle wrapper JAR tracked
+!gradle/wrapper/gradle-wrapper.jar

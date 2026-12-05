@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">Watch Voice</string>
+    <plurals name="recording_count">
+        <item quantity="one">%d recording · Newest first</item>
+        <item quantity="other">%d recordings · Newest first</item>
+    </plurals>
+    <string name="selection_count">%d selected</string>
+    <string name="select_all">Select all</string>
+    <string name="deselect_all">Deselect all</string>
+    <string name="deleting">Deleting…</string>
+    <string name="delete_all_recordings">Delete all recordings</string>
+    <string name="delete_selected">Delete selected</string>
+    <string name="heard_transcript">Heard: “%1$s”</string>
+    <string name="shopping_load_error">Could not load shopping list</string>
+</resources>
