@@ -194,8 +194,7 @@ public final class MainActivity extends Activity {
 
     private void toggleCapture() {
         if (VoiceService.connectionRequested(this)) {
-            VoiceService.setConnectionRequested(this, false);
-            stopService(new Intent(this, VoiceService.class));
+            VoiceService.requestDisconnect(this);
             update();
             return;
         }

@@ -45,12 +45,17 @@ import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class VoiceService extends Service {
     public static volatile String status = "";
     public static volatile boolean running;
+    public static volatile String dndStatus = "Waiting for the watch";
+    private static final UUID DND_SERVICE = UUID.fromString("6e400001-b5a3-f393-e0a9-77656c6f6f70");
+    private static final UUID DND_SEND = UUID.fromString("6e400002-b5a3-f393-e0a9-77656c6f6f70");
+    private static final UUID DND_RECEIVE = UUID.fromString("6e400003-b5a3-f393-e0a9-77656c6f6f70");
     public static volatile int notifications, voicePackets;
     private static final String TAG = "WatchVoice";
     private static final String ACTION_STOP = "dev.watchvoice.action.STOP_CAPTURE";
@@ -74,6 +79,15 @@ public final class VoiceService extends Service {
     // All link/recording fields and timers are owned by the Bluetooth worker.
     private BluetoothGatt gatt;
     private boolean linkReady;
+    private DndSync dnd;
+    private BluetoothGattCharacteristic dndTx, dndRx;
+    private boolean apexFour;
+    private boolean dndListenerRegistered;
+    private final BroadcastReceiver dndListener = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            worker.post(() -> { if (!stopping) dnd.systemChanged(); });
+        }
+    };
     private final ReconnectBackoff retryDelay = new ReconnectBackoff();
     private final Runnable reconnect = this::connect;
     private final Runnable connectionTimeout = this::onConnectionTimeout;
@@ -106,6 +120,17 @@ public final class VoiceService extends Service {
         thread = new HandlerThread("WatchVoiceBluetooth");
         thread.start();
         worker = new Handler(thread.getLooper());
+        dnd = new DndSync(this, worker, new DndSync.Transport() {
+            @Override public boolean send(byte[] data) { return writeDnd(data); }
+            @Override public boolean voiceBusy() { return recording != null; }
+        });
+        worker.post(dnd::begin);
+        IntentFilter dndSignals = new IntentFilter(Intent.ACTION_SCREEN_ON);
+        dndSignals.addAction(Intent.ACTION_SCREEN_OFF);
+        dndSignals.addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED);
+        dndSignals.addAction(NotificationManager.ACTION_NOTIFICATION_POLICY_ACCESS_GRANTED_CHANGED);
+        registerReceiver(dndListener, dndSignals, Context.RECEIVER_NOT_EXPORTED);
+        dndListenerRegistered = true;
         processor =
                 new RecordingProcessor(
                         this,
@@ -164,7 +189,8 @@ public final class VoiceService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
             setConnectionRequested(this, false);
-            stopSelf();
+            worker.removeCallbacks(reconnect);
+            worker.post(() -> dnd.shutdownWhenClean(this::stopSelf));
             return START_NOT_STICKY;
         }
         if (!connectionRequested(this) || !canConnect()) {
@@ -196,6 +222,26 @@ public final class VoiceService extends Service {
             worker.post(reconnect);
         }
         return START_NOT_STICKY;
+    }
+
+    public static void requestDisconnect(Context context) {
+        setConnectionRequested(context, false);
+        Intent intent = new Intent(context, VoiceService.class).setAction(ACTION_STOP);
+        if (!running) return;
+        try { context.startService(intent); }
+        catch (IllegalStateException | SecurityException e) { context.stopService(intent); }
+    }
+
+    @SuppressLint("MissingPermission") // The existing link already passed the permission gate.
+    private boolean writeDnd(byte[] packet) {
+        if (stopping || gatt == null || dndTx == null || !linkReady || !canConnect()) return false;
+        try {
+            return gatt.writeCharacteristic(dndTx, packet,
+                    BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE) == 0;
+        } catch (RuntimeException e) {
+            log("DND control unavailable: " + e.getClass().getSimpleName());
+            return false;
+        }
     }
 
     private boolean canConnect() {
@@ -271,7 +317,10 @@ public final class VoiceService extends Service {
                 return;
             }
             state(getString(R.string.watch_connecting));
-            gatt = matches.get(0).connectGatt(this, false, callback, BluetoothDevice.TRANSPORT_LE);
+            BluetoothDevice watch = matches.get(0);
+            String name = watch.getName();
+            apexFour = name != null && name.toUpperCase(Locale.ROOT).contains("APEX 4");
+            gatt = watch.connectGatt(this, false, callback, BluetoothDevice.TRANSPORT_LE);
             if (gatt == null) {
                 scheduleRetry(R.string.watch_retrying);
                 return;
@@ -331,6 +380,9 @@ public final class VoiceService extends Service {
         BluetoothGatt old = gatt;
         gatt = null; // Reject callbacks for this client before asking the platform to close it.
         linkReady = false;
+        dndTx = dndRx = null;
+        apexFour = false;
+        dnd.unlinked();
         if (old != null) {
             try {
                 old.close();
@@ -421,6 +473,7 @@ public final class VoiceService extends Service {
                                 worker.removeCallbacks(connectionTimeout);
                                 retryDelay.reset();
                                 linkReady = true;
+                                configureDnd(client);
                                 state(getString(R.string.watch_connected));
                             });
                 }
@@ -435,8 +488,11 @@ public final class VoiceService extends Service {
                     int handle = characteristic.getInstanceId();
                     worker.post(
                             () -> {
-                                if (!stopping && linkReady && client == gatt)
+                                if (!stopping && linkReady && client == gatt) {
+                                    if (dndRx != null && DND_RECEIVE.equals(characteristic.getUuid())
+                                            && handle == dndRx.getInstanceId() && dnd.received(copy)) return;
                                     receive(uuid, handle, copy);
+                                }
                             });
                 }
 
@@ -448,6 +504,33 @@ public final class VoiceService extends Service {
                     if (data != null) onCharacteristicChanged(client, characteristic, data);
                 }
             };
+
+    @SuppressLint("MissingPermission") // Local callback subscription only, on the checked link.
+    private void configureDnd(BluetoothGatt client) {
+        if (!apexFour) {
+            dndStatus = "Requires a COROS APEX 4";
+            return;
+        }
+        try {
+            BluetoothGattService service = client.getService(DND_SERVICE);
+            if (service != null) {
+                BluetoothGattCharacteristic send = service.getCharacteristic(DND_SEND);
+                BluetoothGattCharacteristic receive = service.getCharacteristic(DND_RECEIVE);
+                if (send != null && receive != null
+                        && (send.getProperties() & BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0
+                        && (receive.getProperties() & BluetoothGattCharacteristic.PROPERTY_NOTIFY) != 0
+                        && client.setCharacteristicNotification(receive, true)) {
+                    dndTx = send;
+                    dndRx = receive;
+                    dnd.linked();
+                    return;
+                }
+            }
+        } catch (RuntimeException e) {
+            log("DND control channel unavailable: " + e.getClass().getSimpleName());
+        }
+        dndStatus = "Watch DND control unavailable";
+    }
 
     private void receive(String uuid, int handle, byte[] data) {
         if (stopping) return;
@@ -568,9 +651,11 @@ public final class VoiceService extends Service {
         running = false;
         status = "";
         if (adapterListenerRegistered) unregisterReceiver(adapterListener);
+        if (dndListenerRegistered) unregisterReceiver(dndListener);
         worker.post(
                 () -> {
                     worker.removeCallbacks(reconnect);
+                    dnd.close();
                     closeGatt();
                     finishRecording("Stopped early");
                     decoder.shutdown();
