@@ -27,17 +27,20 @@ import java.util.ArrayList;
 
 public final class MainActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private TextView status, connectionHint, recordingsTab, shoppingTab;
+    private TextView status, connectionHint, recordingsTab, inboxTab, shoppingTab;
     private LinearLayout library;
     private ShoppingPanel shoppingPanel;
+    private InboxPanel inboxPanel;
     private RecordingsPanel recordingsPanel;
     private Button connection, groqNotice;
     private final SharedPreferences.OnSharedPreferenceChangeListener groqStatusListener =
             (preferences, key) -> updateGroqNotice();
-    private boolean showShopping, backRegistered;
+    private enum Page { RECORDINGS, INBOX, SHOPPING }
+    private Page page = Page.RECORDINGS;
+    private boolean backRegistered;
     private final android.window.OnBackInvokedCallback onBack =
             () -> {
-                if (showShopping) showPage(false);
+                if (page != Page.RECORDINGS) showPage(Page.RECORDINGS);
                 else if (recordingsPanel.isSelecting()) recordingsPanel.endSelection();
             };
     private final Runnable refresh =
@@ -54,7 +57,14 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         // Remove the retired channel and its notifications when upgrading from 0.9.
         getSystemService(NotificationManager.class).deleteNotificationChannel("voice_reminders");
-        showShopping = state != null && state.getBoolean("shopping");
+        if (state != null) {
+            String saved = state.getString("page", state.getBoolean("shopping") ? "SHOPPING" : "RECORDINGS");
+            try {
+                page = Page.valueOf(saved);
+            } catch (IllegalArgumentException ignored) {
+                page = Page.RECORDINGS;
+            }
+        }
         configureEdgeToEdge();
         LinearLayout root = views.column();
         root.setBackgroundColor(views.background());
@@ -81,9 +91,11 @@ public final class MainActivity extends Activity {
         LinearLayout tabs = views.row();
         tabs.setBackground(views.shape(views.surface(), 16));
         views.pad(tabs, 4, 4, 4, 4);
-        recordingsTab = tab("Recordings", false);
-        shoppingTab = tab("Shopping", true);
+        recordingsTab = tab("Recordings", Page.RECORDINGS);
+        inboxTab = tab("Inbox", Page.INBOX);
+        shoppingTab = tab("Shopping", Page.SHOPPING);
         views.grow(tabs, recordingsTab);
+        views.grow(tabs, inboxTab);
         views.grow(tabs, shoppingTab);
         header.addView(tabs);
         groqNotice = views.action("", views.onWarning(), views.warning(), this::openSettings);
@@ -125,10 +137,12 @@ public final class MainActivity extends Activity {
                         this, views, state, this::syncBackCallback, this::openLinkedShopping);
         library.addView(recordingsPanel.view(), new LinearLayout.LayoutParams(MATCH, 0, 1));
 
+        inboxPanel = new InboxPanel(this, views, state == null ? "" : state.getString("inboxQuery", ""));
+        root.addView(inboxPanel.view(), new LinearLayout.LayoutParams(MATCH, 0, 1));
         shoppingPanel = new ShoppingPanel(this, views);
         root.addView(shoppingPanel.view(), new LinearLayout.LayoutParams(MATCH, 0, 1));
         setContentView(root);
-        showPage(showShopping);
+        showPage(page);
         update();
     }
 
@@ -147,32 +161,37 @@ public final class MainActivity extends Activity {
         if (status.showWarning()) groqNotice.setText(status.title() + " · Open settings");
     }
 
-    private TextView tab(String name, boolean shop) {
+    private TextView tab(String name, Page tabPage) {
         TextView v = views.title(name, 15);
         v.setGravity(Gravity.CENTER);
         v.setMinHeight(views.dp(48));
-        v.setOnClickListener(x -> showPage(shop));
+        v.setOnClickListener(x -> showPage(tabPage));
         return v;
     }
 
     private void openLinkedShopping(String source) {
         shoppingPanel.focusRecording(source);
-        showPage(true);
+        showPage(Page.SHOPPING);
     }
 
-    private void showPage(boolean shop) {
-        showShopping = shop;
-        library.setVisibility(shop ? View.GONE : View.VISIBLE);
-        shoppingPanel.view().setVisibility(shop ? View.VISIBLE : View.GONE);
-        styleTab(recordingsTab, !shop);
-        styleTab(shoppingTab, shop);
-        if (shop) {
-            recordingsPanel.releasePlayer();
-            shoppingPanel.refresh();
-        } else {
+    private void showPage(Page next) {
+        page = next;
+        library.setVisibility(next == Page.RECORDINGS ? View.VISIBLE : View.GONE);
+        inboxPanel.view().setVisibility(next == Page.INBOX ? View.VISIBLE : View.GONE);
+        shoppingPanel.view().setVisibility(next == Page.SHOPPING ? View.VISIBLE : View.GONE);
+        styleTab(recordingsTab, next == Page.RECORDINGS);
+        styleTab(inboxTab, next == Page.INBOX);
+        styleTab(shoppingTab, next == Page.SHOPPING);
+        if (next != Page.RECORDINGS) recordingsPanel.releasePlayer();
+        if (next != Page.INBOX) inboxPanel.dismissPage();
+        if (next != Page.SHOPPING) {
             shoppingPanel.releasePlayer();
             shoppingPanel.focusRecording(null);
-            recordingsPanel.refresh();
+        }
+        switch (next) {
+            case RECORDINGS -> recordingsPanel.refresh();
+            case INBOX -> inboxPanel.open();
+            case SHOPPING -> shoppingPanel.refresh();
         }
         syncBackCallback();
     }
@@ -186,12 +205,13 @@ public final class MainActivity extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
-        out.putBoolean("shopping", showShopping);
+        out.putString("page", page.name());
+        out.putString("inboxQuery", inboxPanel.searchQuery());
         recordingsPanel.saveState(out);
     }
 
     private void syncBackCallback() {
-        boolean needsBack = showShopping || recordingsPanel.isSelecting();
+        boolean needsBack = page != Page.RECORDINGS || recordingsPanel.isSelecting();
         if (needsBack && !backRegistered) {
             getOnBackInvokedDispatcher()
                     .registerOnBackInvokedCallback(
@@ -272,6 +292,7 @@ public final class MainActivity extends Activity {
         GroqHealth.preferences(this).unregisterOnSharedPreferenceChangeListener(groqStatusListener);
         ui.removeCallbacks(refresh);
         recordingsPanel.releasePlayer();
+        inboxPanel.releasePlayer();
         shoppingPanel.releasePlayer();
         super.onPause();
     }
@@ -280,6 +301,7 @@ public final class MainActivity extends Activity {
     public void onDestroy() {
         if (backRegistered) getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(onBack);
         recordingsPanel.close();
+        inboxPanel.close();
         super.onDestroy();
     }
 
@@ -296,7 +318,10 @@ public final class MainActivity extends Activity {
         if (!getString(action).contentEquals(connection.getText())) connection.setText(action);
         int hint = requested ? R.string.watch_reconnect_on : R.string.watch_reconnect_off;
         if (!getString(hint).contentEquals(connectionHint.getText())) connectionHint.setText(hint);
-        if (showShopping) shoppingPanel.refresh();
-        else recordingsPanel.refresh();
+        switch (page) {
+            case RECORDINGS -> recordingsPanel.refresh();
+            case INBOX -> inboxPanel.refresh();
+            case SHOPPING -> shoppingPanel.refresh();
+        }
     }
 }

@@ -10,6 +10,12 @@ Run the [Gradle and hook checks](development.md#setup-and-checks) relevant to th
 - Capture, play, and share a test recording. Make an explicit two-item shopping request; check both items appear once with source audio. Negated, unsupported, and interrupted requests must not add anything.
 - Test without internet: the audio remains available and a failed request does not change the list. Deleting a disposable clip removes its transcript and link target, not its associated shopping item.
 
+## Voice Inbox
+
+- Open Inbox, search for a word in a note, then clear the search. Check no results and a recording without a transcript.
+- Open a note, play its original audio and copy its transcript. Playback should stop when leaving the page.
+- A successful shopping command belongs in Recordings and Shopping, not Inbox. Deleting a disposable recording also removes the associated Inbox note.
+
 ## DND and reconnect
 
 - Enable or reconnect with watch DND already on: the Pixel should follow the watch without requiring both devices to return to normal. Reconnect with the watch in Daily and the Pixel independently quiet: neither mode should be changed. Verify the decision in Settings.

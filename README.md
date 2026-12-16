@@ -9,6 +9,8 @@ WristSpan is an unofficial Android companion for COROS watches. It captures voic
 3. Open **Shopping** to see the items. Tap a recording’s Shopping arrow to find its items, or use **Play** beside an item to hear the source. Ambiguous, negated, unsupported, or interrupted commands do not change the list.
 4. Use **Select** or a recording’s menu to delete recordings. The recording and transcript are deleted, but linked shopping items and previously shared copies remain.
 
+Use **Inbox** to find recordings that didn’t add items to Shopping. Search their transcripts, open a note to read or copy it, and play its original audio. Notes with no transcript are still available to play. Inbox doesn’t create reminders, send messages, or upload anything extra.
+
 If the watch disconnects, WristSpan retries while Bluetooth is on. **Disconnect** stops retries. If Android stops WristSpan, reopen it to resume; it does not start on its own after reboot or force-stop.
 
 To use DND sync on an APEX 4 with Android 15 or later, open the gear, then **Watch & modes**, enable **Follow watch DND**, and grant **Modes access**. See [setup and limits](docs/dnd-sync.md).

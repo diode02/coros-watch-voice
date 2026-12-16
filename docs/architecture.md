@@ -16,6 +16,10 @@ The watch sends Bluetooth notifications while COROS remains connected. A dedicat
 
 `VoiceAction` defines supported actions and validates arguments. Add a handler in `RecordingProcessor` and cover invalid output and no-action cases when extending the catalog. The model does not read the existing shopping list or execute actions. Interrupted recordings may be classified but do not perform actions. A committed shopping change can notify Tasker locally.
 
+## Voice Inbox
+
+Voice Inbox is a local view over finalized recordings and their existing transcript files. It excludes recordings that successfully added shopping items (including older recordings identified by source linkage). Search, open, copy, and playback do not send new requests or duplicate storage. Deleting a recording removes it from Inbox.
+
 ## Connection and data boundaries
 
 `VoiceService` owns the local GATT client and the reconnect and timeout timers. It closes the client before replacing it and ignores stale callbacks. It searches for a watch that the platform already has connected. A successful connection resets the retry delay. With Bluetooth off, the service waits for the adapter state to change. User Connect/Disconnect choice is persisted; if Android stops the service, reopening WristSpan can restore the requested connection.
