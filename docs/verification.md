@@ -1,0 +1,17 @@
+# Verification
+
+Run the [Gradle and hook checks](development.md#setup-and-checks) relevant to the change. Use a disposable recording or test data on a device and do not install or toggle settings on someone else’s device without their authorization. Record the build, Android version, watch model, and what you actually observed. A passing build is not a hardware result.
+
+## Settings and voice
+
+- Open Settings from the gear and use both the back arrow and the system Back gesture. Check that controls, section labels, and larger text fit on a small screen.
+- Check **Voice & AI** with no key and with a saved key. A saved key is not proof of a successful Groq call. Do not use or log a real key for automated tests.
+- Capture, play, and share a test recording. Make an explicit two-item shopping request; check both items appear once with source audio. Negated, unsupported, and interrupted requests must not add anything.
+- Test without internet: the audio remains available and a failed request does not change the list. Deleting a disposable clip removes its transcript and link target, not its associated shopping item.
+
+## DND and reconnect
+
+- With both devices in normal mode and no watch schedule, toggle watch DND on and off while the phone remains locked. Hold DND across at least two screen-off intervals; verify the app’s rule both activates and clears before unlocking.
+- Toggle Pixel DND and check the next-minute watch window, early cancellation, and preservation of an existing schedule. Do not mistake unrelated Android quiet rules for WristSpan’s rule.
+- Step out of Bluetooth range and back, or test a Bluetooth off/on cycle with permission. Check app reconnect and quiet-rule cleanup. Check that **Disconnect** stops retries and that revoking Modes access does not crash or initiate new sync.
+- Make a new recording with DND sync enabled to check that sharing the connection does not interfere with capture.

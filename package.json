@@ -1,0 +1,14 @@
+{
+  "name": "wristspan-tooling",
+  "private": true,
+  "scripts": {
+    "prepare": "husky",
+    "test:hooks": "sh scripts/test-git-hooks.sh"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "husky": "9.1.7"
+  }
+}

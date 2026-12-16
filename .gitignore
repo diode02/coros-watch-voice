@@ -33,3 +33,6 @@ groq-api-key
 
 # Keep the pinned Gradle wrapper JAR tracked
 !gradle/wrapper/gradle-wrapper.jar
+
+# Local Git-hook dependencies
+/node_modules/
