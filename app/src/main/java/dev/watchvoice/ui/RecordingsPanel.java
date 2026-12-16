@@ -361,7 +361,12 @@ final class RecordingsPanel {
         copy.addView(detail);
         RecordingLinks.ActionStatus action =
                 RecordingLinks.actionStatus(speech, shoppingSources.contains(name));
-        if (action == RecordingLinks.ActionStatus.SHOPPING_ADDED && !selecting) {
+        String processingError = speech.isNull("error") ? "" : speech.optString("error", "");
+        if (!processingError.isEmpty()) {
+            TextView problem = views.label(processingError, 13, UiViews.ERROR);
+            views.pad(problem, 0, 4, 0, 0);
+            copy.addView(problem);
+        } else if (action == RecordingLinks.ActionStatus.SHOPPING_ADDED && !selecting) {
             Button open =
                     views.action(
                             activity.getString(R.string.recording_action_shopping_open),

@@ -14,6 +14,7 @@ import android.app.NotificationManager;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -38,6 +39,7 @@ import dev.watchvoice.R;
 import dev.watchvoice.capture.DndSettings;
 import dev.watchvoice.capture.VoiceService;
 import dev.watchvoice.groq.GroqSpeech;
+import dev.watchvoice.groq.GroqHealth;
 
 import java.io.File;
 import java.io.IOException;
@@ -48,7 +50,10 @@ public final class SettingsActivity extends Activity {
     private final UiViews views = new UiViews(this);
     private final Handler ui = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
-    private Button keyButton, modesAccess;
+    private Button keyButton, checkButton, getKeyButton, modesAccess;
+    private boolean checking;
+    private final SharedPreferences.OnSharedPreferenceChangeListener healthListener =
+            (preferences, key) -> refreshGroq();
     private TextView groqStatus, groqDetails, dndStatus, connection;
     private LinearLayout dndOptions;
     private final Runnable refreshWatch = new Runnable() {
@@ -122,28 +127,50 @@ public final class SettingsActivity extends Activity {
         views.pad(groqDetails, 0, 5, 0, 7);
         card.addView(groqDetails);
         keyButton = addAction(card, "", this::editKey);
+        views.gap(card, 6);
+        getKeyButton = addAction(card, "Get a Groq API key ↗", this::openKeyPage);
+        checkButton = addAction(card, "Check connection", this::checkGroq);
     }
 
     private void refreshGroq() {
-        GroqSpeech.KeyState state = GroqSpeech.keyState(this);
-        groqStatus.setTextColor(state == GroqSpeech.KeyState.CONFIGURED ? ACCENT : ERROR);
-        switch (state) {
-            case CONFIGURED:
-                groqStatus.setText("Configured");
-                groqDetails.setText(
-                        "A key is saved on this device. Groq transcribes recordings and checks them for supported actions. The key is checked when used.");
-                keyButton.setText("Replace API key");
-                break;
-            case INVALID:
-                groqStatus.setText("Key needs attention");
-                groqDetails.setText("The saved key could not be read or is not in the expected format.");
-                keyButton.setText("Replace API key");
-                break;
-            default:
-                groqStatus.setText("API key missing");
-                groqDetails.setText("Add a Groq API key to transcribe recordings and use voice actions. You can still record without one.");
-                keyButton.setText("Add API key");
+        GroqHealth health = GroqHealth.current(this);
+        boolean hasKey = health != GroqHealth.MISSING && health != GroqHealth.INVALID;
+        groqStatus.setTextColor(!checking && health.showWarning() ? ERROR : ACCENT);
+        groqStatus.setText(checking ? "Checking Groq…" : health.title());
+        groqDetails.setText(checking ? "Checking the key without sending recordings or transcripts."
+                : health.detail());
+        keyButton.setText(health == GroqHealth.MISSING ? "Add API key" : "Replace API key");
+        getKeyButton.setVisibility(!hasKey || health == GroqHealth.REJECTED
+                ? View.VISIBLE : View.GONE);
+        checkButton.setVisibility(hasKey ? View.VISIBLE : View.GONE);
+        checkButton.setEnabled(!checking);
+        keyButton.setEnabled(!checking);
+    }
+
+    private void openKeyPage() {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(GroqHealth.KEYS_URL)));
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "Open console.groq.com/keys in a browser.", Toast.LENGTH_LONG).show();
         }
+    }
+
+    private void checkGroq() {
+        if (checking) return;
+        checking = true;
+        refreshGroq();
+        android.content.Context context = getApplicationContext();
+        new Thread(() -> {
+            try {
+                GroqHealth.checkConnection(context);
+            } finally {
+                ui.post(() -> {
+                    if (isDestroyed()) return;
+                    checking = false;
+                    refreshGroq();
+                });
+            }
+        }, "WristSpanGroqCheck").start();
     }
 
     private void editKey() {
@@ -170,7 +197,7 @@ public final class SettingsActivity extends Activity {
                         GroqSpeech.saveKey(this, input.getText().toString());
                         input.setText("");
                         dialog.dismiss();
-                        refreshGroq();
+                        checkGroq();
                     } catch (IOException e) {
                         input.setError(e.getMessage());
                     }
@@ -306,12 +333,14 @@ public final class SettingsActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        GroqHealth.preferences(this).registerOnSharedPreferenceChangeListener(healthListener);
         refreshGroq();
         ui.removeCallbacks(refreshWatch);
         ui.post(refreshWatch);
     }
 
     @Override protected void onPause() {
+        GroqHealth.preferences(this).unregisterOnSharedPreferenceChangeListener(healthListener);
         ui.removeCallbacks(refreshWatch);
         super.onPause();
     }

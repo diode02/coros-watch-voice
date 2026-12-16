@@ -80,25 +80,24 @@ public final class GroqActions {
             try (OutputStream out = conn.getOutputStream()) {
                 out.write(body);
             }
-            int code = conn.getResponseCode();
-            if (code != 200)
-                throw new IOException(
-                        code == 429
-                                ? "Groq action limit reached"
-                                : code == 401 || code == 403
-                                        ? "Groq action access denied"
-                                        : "Groq action request failed (HTTP " + code + ")");
+            GroqHealth.requireOk(conn.getResponseCode());
             try (InputStream in = conn.getInputStream();
                     ByteArrayOutputStream out = new ByteArrayOutputStream()) {
                 byte[] buffer = new byte[4096];
                 int n;
                 while ((n = in.read(buffer)) != -1) {
                     if (out.size() + n > 1000000)
-                        throw new IOException("Unexpected action response size");
+                        throw new GroqHealth.Failure(GroqHealth.REQUEST_FAILED);
                     out.write(buffer, 0, n);
                 }
-                return response(new String(out.toByteArray(), StandardCharsets.UTF_8));
+                VoiceAction.Decision decision = response(new String(out.toByteArray(), StandardCharsets.UTF_8));
+                GroqSpeech.recordHealth(context, key, GroqHealth.CONNECTED);
+                return decision;
             }
+        } catch (JSONException e) {
+            throw GroqHealth.failed(context, key, new GroqHealth.Failure(GroqHealth.REQUEST_FAILED));
+        } catch (IOException e) {
+            throw GroqHealth.failed(context, key, e);
         } finally {
             conn.disconnect();
         }

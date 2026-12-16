@@ -4,6 +4,7 @@ import android.content.Context;
 
 import dev.watchvoice.audio.WavDecoder;
 import dev.watchvoice.groq.GroqActions;
+import dev.watchvoice.groq.GroqHealth;
 import dev.watchvoice.groq.SpeechEngine;
 import dev.watchvoice.groq.VoiceAction;
 import dev.watchvoice.storage.RecordingFiles;
@@ -55,7 +56,7 @@ final class RecordingProcessor {
                                     : "Checking for a supported action…";
                     // Save the transcript before the second network call, even if Android stops the
                     // service.
-                    saveSpeech(output, result, null, null, SpeechEngine.lastAction);
+                    saveSpeech(output, result, null, null, SpeechEngine.lastAction, null);
                 }
                 VoiceAction.Decision decision = null;
                 String routeError = null;
@@ -64,10 +65,8 @@ final class RecordingProcessor {
                         decision = GroqActions.classify(context, result.text);
                     } catch (Exception e) {
                         routeError =
-                                e instanceof IOException
-                                                && e.getMessage() != null
-                                                && e.getMessage().startsWith("Groq action")
-                                        ? e.getMessage()
+                                e instanceof GroqHealth.Failure failure
+                                        ? failure.state.title()
                                         : "Could not check the voice action";
                         log.accept("Action classification failed: " + e.getClass().getSimpleName());
                     }
@@ -106,7 +105,7 @@ final class RecordingProcessor {
                         }
                     }
                     SpeechEngine.lastAction = outcome;
-                    saveSpeech(output, result, decision, performedAction, outcome);
+                    saveSpeech(output, result, decision, performedAction, outcome, routeError);
                     onOutcome.accept(outcome);
                     log.accept(
                             "TRANSCRIPTION_READY file="
@@ -117,7 +116,19 @@ final class RecordingProcessor {
             } catch (Exception e) {
                 synchronized (RecordingFiles.LOCK) {
                     if (!output.isFile()) return;
-                    SpeechEngine.lastAction = "Speech processing failed; recording is saved";
+                    String error = e instanceof GroqHealth.Failure failure
+                            ? failure.state.title() : "Could not transcribe this recording";
+                    SpeechEngine.lastTranscript = "";
+                    SpeechEngine.lastAction = error + "; recording saved";
+                    try {
+                        // Do not replace a transcript already published before action routing.
+                        if (!RecordingFiles.sidecar(output, ".speech.json").isFile()) {
+                            saveSpeech(output, null, null, null, SpeechEngine.lastAction, error);
+                        }
+                    } catch (Exception saveError) {
+                        log.accept("Could not save processing status");
+                    }
+                    onOutcome.accept(SpeechEngine.lastAction);
                     log.accept("ASR failed: " + e.getClass().getSimpleName());
                 }
             }
@@ -137,21 +148,23 @@ final class RecordingProcessor {
             SpeechEngine.Result result,
             VoiceAction.Decision decision,
             String performedAction,
-            String outcome)
+            String outcome,
+            String error)
             throws Exception {
         JSONObject speech =
                 new JSONObject()
-                        .put("text", result.text)
+                        .put("text", result == null ? "" : result.text)
                         .put(
                                 "confidence",
-                                Double.isNaN(result.confidence)
+                                result == null || Double.isNaN(result.confidence)
                                         ? JSONObject.NULL
                                         : result.confidence)
                         .put("decision", decision == null ? JSONObject.NULL : decision.action.id)
                         .put(
                                 RecordingLinks.PERFORMED_ACTION,
                                 performedAction == null ? JSONObject.NULL : performedAction)
-                        .put("action", outcome);
+                        .put("action", outcome)
+                        .put("error", error == null ? JSONObject.NULL : error);
         File transcript = RecordingFiles.sidecar(output, ".speech.json");
         File temporary = RecordingFiles.sidecar(output, ".speech.json.partial");
         try {

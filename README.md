@@ -4,7 +4,7 @@ WristSpan is an unofficial Android companion for COROS watches. It captures voic
 
 ## Get started
 
-1. Keep the watch connected in COROS. In WristSpan, open the gear, then **Voice & AI**. Add a Groq API key to use transcription and voice actions. **Configured** means a key is saved, not that Groq has accepted it.
+1. Keep the watch connected in COROS. In WristSpan, open the gear, then **Voice & AI**. Use **Get a Groq API key** to open the Groq Console, then add the key to enable transcription and voice actions. **Check connection** verifies the saved key without sending audio or transcripts. If Groq rejects the key or cannot be reached, WristSpan shows the problem and still saves recordings.
 2. In **Recordings**, tap **Connect**, then hold the watch's voice button. Try “Shopping, we’re out of oat milk and bananas.”
 3. Open **Shopping** to see the items. Tap a recording’s Shopping arrow to find its items, or use **Play** beside an item to hear the source. Ambiguous, negated, unsupported, or interrupted commands do not change the list.
 4. Use **Select** or a recording’s menu to delete recordings. The recording and transcript are deleted, but linked shopping items and previously shared copies remain.

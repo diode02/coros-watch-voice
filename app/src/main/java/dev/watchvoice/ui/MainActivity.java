@@ -11,6 +11,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.NotificationManager;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.os.Handler;
@@ -25,6 +26,7 @@ import android.widget.Toast;
 
 import dev.watchvoice.R;
 import dev.watchvoice.capture.VoiceService;
+import dev.watchvoice.groq.GroqHealth;
 
 import java.util.ArrayList;
 
@@ -34,7 +36,9 @@ public final class MainActivity extends Activity {
     private LinearLayout library;
     private ShoppingPanel shoppingPanel;
     private RecordingsPanel recordingsPanel;
-    private Button connection;
+    private Button connection, groqNotice;
+    private final SharedPreferences.OnSharedPreferenceChangeListener groqStatusListener =
+            (preferences, key) -> updateGroqNotice();
     private boolean showShopping, backRegistered;
     private final android.window.OnBackInvokedCallback onBack =
             () -> {
@@ -75,7 +79,7 @@ public final class MainActivity extends Activity {
         views.grow(heading, views.title(getString(R.string.app_name), 28));
         heading.addView(
                 views.icon(R.drawable.ic_settings, "Settings",
-                        () -> startActivity(new Intent(this, SettingsActivity.class))),
+                        this::openSettings),
                 new LinearLayout.LayoutParams(views.dp(48), views.dp(48)));
         header.addView(heading);
         views.gap(header, 10);
@@ -87,6 +91,10 @@ public final class MainActivity extends Activity {
         views.grow(tabs, recordingsTab);
         views.grow(tabs, shoppingTab);
         header.addView(tabs);
+        groqNotice = views.action("", INK, ACCENT, this::openSettings);
+        groqNotice.setVisibility(View.GONE);
+        header.addView(groqNotice);
+
 
         library = views.column();
         root.addView(library, new LinearLayout.LayoutParams(MATCH, 0, 1));
@@ -129,6 +137,16 @@ public final class MainActivity extends Activity {
     @SuppressWarnings("deprecation") // Android 15+ enforces edge-to-edge for target SDK 35.
     private void configureEdgeToEdge() {
         if (android.os.Build.VERSION.SDK_INT < 35) getWindow().setDecorFitsSystemWindows(false);
+    }
+
+    private void openSettings() {
+        startActivity(new Intent(this, SettingsActivity.class));
+    }
+
+    private void updateGroqNotice() {
+        GroqHealth status = GroqHealth.current(this);
+        groqNotice.setVisibility(status.showWarning() ? View.VISIBLE : View.GONE);
+        if (status.showWarning()) groqNotice.setText(status.title() + " · Open settings");
     }
 
     private TextView tab(String name, boolean shop) {
@@ -241,6 +259,8 @@ public final class MainActivity extends Activity {
     @Override
     public void onResume() {
         super.onResume();
+        GroqHealth.preferences(this).registerOnSharedPreferenceChangeListener(groqStatusListener);
+        updateGroqNotice();
         if (VoiceService.connectionRequested(this) && !VoiceService.running) {
             // Foreground-only restore respects Android background service start restrictions.
             if (hasBluetoothPermission()) startCapture(false);
@@ -251,6 +271,7 @@ public final class MainActivity extends Activity {
 
     @Override
     public void onPause() {
+        GroqHealth.preferences(this).unregisterOnSharedPreferenceChangeListener(groqStatusListener);
         ui.removeCallbacks(refresh);
         recordingsPanel.releasePlayer();
         shoppingPanel.releasePlayer();

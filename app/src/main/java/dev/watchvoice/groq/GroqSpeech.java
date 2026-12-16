@@ -1,7 +1,9 @@
 package dev.watchvoice.groq;
 
 import android.content.Context;
+import android.util.AtomicFile;
 
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
@@ -32,7 +34,7 @@ public final class GroqSpeech {
     }
 
     // Local configuration only: never return the credential or make a network request.
-    public static KeyState keyState(Context context) {
+    public static synchronized KeyState keyState(Context context) {
         File file = keyFile(context);
         if (!file.isFile()) return KeyState.MISSING;
         try {
@@ -46,21 +48,43 @@ public final class GroqSpeech {
         return new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
     }
 
-    static String key(Context c) throws IOException {
-        File f = keyFile(c);
-        if (!f.isFile()) throw new IOException("Set your Groq API key");
-        String k = readKeyText(f).trim();
-        if (storedKeyState(k) != KeyState.CONFIGURED) {
-            throw new IOException("Set a valid Groq API key");
+    static synchronized String key(Context c) throws IOException {
+        File file = keyFile(c);
+        if (!file.isFile()) throw new GroqHealth.Failure(GroqHealth.MISSING);
+        final String value;
+        try {
+            value = readKeyText(file).trim();
+        } catch (IOException e) {
+            throw new GroqHealth.Failure(GroqHealth.INVALID);
         }
-        return k;
+        KeyState state = storedKeyState(value);
+        if (state == KeyState.MISSING) throw new GroqHealth.Failure(GroqHealth.MISSING);
+        if (state == KeyState.INVALID) throw new GroqHealth.Failure(GroqHealth.INVALID);
+        return value;
     }
 
-    public static void saveKey(Context c, String key) throws IOException {
-        if (storedKeyState(key) != KeyState.CONFIGURED)
+    public static synchronized void saveKey(Context c, String key) throws IOException {
+        if (storedKeyState(key) != KeyState.CONFIGURED) {
             throw new IOException("Enter a valid Groq API key");
-        try (FileOutputStream out = c.openFileOutput("groq-api-key", Context.MODE_PRIVATE)) {
+        }
+        AtomicFile file = new AtomicFile(keyFile(c));
+        FileOutputStream out = file.startWrite();
+        try {
             out.write(key.trim().getBytes(StandardCharsets.UTF_8));
+            file.finishWrite(out);
+        } catch (IOException e) {
+            file.failWrite(out);
+            throw e;
+        }
+        GroqHealth.store(c, GroqHealth.NOT_CHECKED);
+    }
+
+    static synchronized void recordHealth(Context context, String requestKey, GroqHealth state) {
+        try {
+            // A response for a replaced key must not overwrite the new key's status.
+            if (requestKey.equals(key(context))) GroqHealth.store(context, state);
+        } catch (IOException ignored) {
+            // The local key state is already visible in Settings.
         }
     }
 
@@ -156,32 +180,27 @@ public final class GroqSpeech {
             try (OutputStream out = conn.getOutputStream()) {
                 body.writeTo(out);
             }
-            int code = conn.getResponseCode();
-            if (code != 200)
-                throw new IOException(
-                        code == 401
-                                ? "Groq key rejected; update your API key"
-                                : code == 429
-                                        ? "Groq free limit reached; recording saved"
-                                        : code == 403
-                                                ? "Groq access denied; recording saved"
-                                                : "Groq request failed (HTTP "
-                                                        + code
-                                                        + "); recording saved");
+            GroqHealth.requireOk(conn.getResponseCode());
             ByteArrayOutputStream response = new ByteArrayOutputStream();
             try (InputStream input = conn.getInputStream()) {
                 byte[] chunk = new byte[4096];
                 int n;
                 while ((n = input.read(chunk)) != -1) {
                     if (response.size() + n > 1000000)
-                        throw new IOException("Unexpected response size");
+                        throw new GroqHealth.Failure(GroqHealth.REQUEST_FAILED);
                     response.write(chunk, 0, n);
                 }
             }
             JSONObject json =
                     new JSONObject(new String(response.toByteArray(), StandardCharsets.UTF_8));
-            if (!json.has("text")) throw new IOException("Groq returned no transcript");
-            return new SpeechEngine.Result(json.getString("text").trim(), Double.NaN);
+            if (!json.has("text")) throw new GroqHealth.Failure(GroqHealth.REQUEST_FAILED);
+            SpeechEngine.Result result = new SpeechEngine.Result(json.getString("text").trim(), Double.NaN);
+            recordHealth(c, credential, GroqHealth.CONNECTED);
+            return result;
+        } catch (JSONException e) {
+            throw GroqHealth.failed(c, credential, new GroqHealth.Failure(GroqHealth.REQUEST_FAILED));
+        } catch (IOException e) {
+            throw GroqHealth.failed(c, credential, e);
         } finally {
             conn.disconnect();
         }
