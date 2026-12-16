@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Watch Voice</string>
+    <string name="app_name">WristSpan</string>
     <plurals name="recording_count">
         <item quantity="one">%d recording · Newest first</item>
         <item quantity="other">%d recordings · Newest first</item>

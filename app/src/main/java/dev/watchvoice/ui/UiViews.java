@@ -9,6 +9,7 @@ import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -91,6 +92,19 @@ final class UiViews {
         b.setBackground(surface(fill, 18));
         b.setOnClickListener(v -> run.run());
         return b;
+    }
+
+    ImageButton icon(int drawable, String description, Runnable run) {
+        ImageButton button = new ImageButton(context);
+        button.setImageResource(drawable);
+        button.setContentDescription(description);
+        button.setTooltipText(description);
+        button.setImageTintList(ColorStateList.valueOf(ACCENT));
+        button.setScaleType(android.widget.ImageView.ScaleType.CENTER);
+        button.setBackground(surface(CARD, 24));
+        button.setPadding(0, 0, 0, 0);
+        button.setOnClickListener(v -> run.run());
+        return button;
     }
 
     void pad(View v, int l, int t, int r, int b) {

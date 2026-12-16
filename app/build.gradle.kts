@@ -10,13 +10,21 @@ android {
         applicationId = "dev.watchvoice"
         minSdk = 33
         targetSdk = 35
-        versionCode = 11
-        versionName = "0.11"
+        versionCode = 13
+        versionName = "0.13"
     }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    // Keep debug test installs separate from the existing Watch Voice package when requested.
+    val sideBySide = providers.gradleProperty("wristspanSideBySide").orNull == "true"
+    if (sideBySide) {
+        buildTypes.getByName("debug") {
+            applicationIdSuffix = ".wristspan"
+        }
     }
 
     val localKeystore = providers.environmentVariable("WATCH_VOICE_KEYSTORE").orNull

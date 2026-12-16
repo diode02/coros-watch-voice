@@ -73,9 +73,10 @@ public final class MainActivity extends Activity {
         root.addView(header);
         LinearLayout heading = views.row();
         views.grow(heading, views.title(getString(R.string.app_name), 28));
-        Button settings =
-                views.action("Settings", ACCENT, 0, () -> new SettingsDialog(this, views).show());
-        heading.addView(settings);
+        heading.addView(
+                views.icon(R.drawable.ic_settings, "Settings",
+                        () -> startActivity(new Intent(this, SettingsActivity.class))),
+                new LinearLayout.LayoutParams(views.dp(48), views.dp(48)));
         header.addView(heading);
         views.gap(header, 10);
         LinearLayout tabs = views.row();

@@ -19,16 +19,41 @@ import java.nio.file.Files;
 
 /** Recorded watch audio only; credentials are kept in app-private storage. */
 public final class GroqSpeech {
+    public enum KeyState { MISSING, CONFIGURED, INVALID }
+
+    private static File keyFile(Context context) {
+        return new File(context.getFilesDir(), "groq-api-key");
+    }
+
+    static KeyState storedKeyState(String contents) {
+        if (contents == null || contents.isBlank()) return KeyState.MISSING;
+        return contents.trim().matches("gsk_[A-Za-z0-9_-]+")
+                ? KeyState.CONFIGURED : KeyState.INVALID;
+    }
+
+    // Local configuration only: never return the credential or make a network request.
+    public static KeyState keyState(Context context) {
+        File file = keyFile(context);
+        if (!file.isFile()) return KeyState.MISSING;
+        try {
+            return storedKeyState(Files.readString(file.toPath(), StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            return KeyState.INVALID;
+        }
+    }
+
     static String key(Context c) throws IOException {
-        File f = new File(c.getFilesDir(), "groq-api-key");
+        File f = keyFile(c);
         if (!f.isFile()) throw new IOException("Set your Groq API key");
-        String k = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).trim();
-        if (!k.matches("gsk_[A-Za-z0-9_-]+")) throw new IOException("Set a valid Groq API key");
+        String k = Files.readString(f.toPath(), StandardCharsets.UTF_8).trim();
+        if (storedKeyState(k) != KeyState.CONFIGURED) {
+            throw new IOException("Set a valid Groq API key");
+        }
         return k;
     }
 
     public static void saveKey(Context c, String key) throws IOException {
-        if (!key.trim().matches("gsk_[A-Za-z0-9_-]+"))
+        if (storedKeyState(key) != KeyState.CONFIGURED)
             throw new IOException("Enter a valid Groq API key");
         try (FileOutputStream out = c.openFileOutput("groq-api-key", Context.MODE_PRIVATE)) {
             out.write(key.trim().getBytes(StandardCharsets.UTF_8));

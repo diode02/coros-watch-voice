@@ -475,7 +475,7 @@ final class RecordingsPanel {
         new AlertDialog.Builder(activity)
                 .setTitle(heading)
                 .setMessage(
-                        "Deletes the audio and transcripts from Watch Voice on this device."
+                        "Deletes the audio and transcripts from WristSpan on this device."
                             + " Shopping items and copies shared elsewhere are kept. This can’t be"
                             + " undone.")
                 .setNegativeButton("Cancel", null)
@@ -525,7 +525,11 @@ final class RecordingsPanel {
     }
 
     private void share(File file) {
-        Uri uri = Uri.parse("content://dev.watchvoice.audio/" + file.getName());
+        Uri uri = new Uri.Builder()
+                .scheme("content")
+                .authority(activity.getPackageName() + ".audio")
+                .appendPath(file.getName())
+                .build();
         Intent send =
                 new Intent(Intent.ACTION_SEND)
                         .setType(file.getName().endsWith(".wav") ? "audio/wav" : "audio/ogg")

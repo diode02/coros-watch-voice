@@ -23,6 +23,6 @@ The app ID, launcher component, audio provider authority, recording filenames an
 - Install over the previous build with the same signing key. Confirm existing recordings and shopping items still display.
 - Connect the watch, make a short recording, and verify playback and sharing.
 - Say an explicit shopping request with two items; verify both are added once. A removal request and unrelated speech should not change the list.
-- While connected, go out of range or turn Bluetooth off. Check the wait status, then return in range or turn Bluetooth on. Verify COROS reconnects and Watch Voice follows without tapping Connect. Check that Disconnect stops waiting, including after reopening the app.
+- While connected, go out of range or turn Bluetooth off. Check the wait status, then return in range or turn Bluetooth on. Verify COROS reconnects and WristSpan follows without tapping Connect. Check that Disconnect stops waiting, including after reopening the app.
 - Verify the connect/disconnect and notification flows. With internet unavailable, confirm the recording remains accessible and a routing failure does not add anything.
 - On a disposable test recording, verify selective and bulk deletion. Do not use personal recordings for destructive tests.

@@ -173,7 +173,7 @@ public final class VoiceService extends Service {
                         stop,
                         PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         return new Notification.Builder(this, "watch_voice")
-                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setSmallIcon(R.drawable.ic_wristspan_notification)
                 .setContentTitle(getString(R.string.app_name))
                 .setContentText(message)
                 .setOngoing(true)
