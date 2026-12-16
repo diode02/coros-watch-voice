@@ -11,7 +11,7 @@ WristSpan is an unofficial Android companion for COROS watches. It captures voic
 
 If the watch disconnects, WristSpan retries while Bluetooth is on. **Disconnect** stops retries. If Android stops WristSpan, reopen it to resume; it does not start on its own after reboot or force-stop.
 
-To use DND sync on an APEX 4 with Android 15 or later, open the gear, then **Watch & modes**, enable **Sync Do Not Disturb**, and grant **Modes access**. See [setup and limits](docs/dnd-sync.md).
+To use DND sync on an APEX 4 with Android 15 or later, open the gear, then **Watch & modes**, enable **Follow watch DND**, and grant **Modes access**. See [setup and limits](docs/dnd-sync.md).
 
 ## Data and privacy
 

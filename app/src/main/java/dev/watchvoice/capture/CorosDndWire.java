@@ -3,12 +3,12 @@ package dev.watchvoice.capture;
 import java.time.LocalTime;
 
 final class CorosDndWire {
-    static final int WINDOW_MINUTES = 10;
+    private static final int LAST_SAME_DAY_MINUTE = 23 * 60 + 59;
     record State(boolean manual, boolean schedule) {}
     record Window(int start, int end) {
         static Window next(LocalTime now) {
             int start = now.getHour() * 60 + now.getMinute() + 1;
-            return start + WINDOW_MINUTES < 1440 ? new Window(start, start + WINDOW_MINUTES) : null;
+            return start < LAST_SAME_DAY_MINUTE ? new Window(start, LAST_SAME_DAY_MINUTE) : null;
         }
     }
 

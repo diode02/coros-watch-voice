@@ -49,7 +49,8 @@ public final class SettingsActivity extends Activity {
     private final SharedPreferences.OnSharedPreferenceChangeListener healthListener =
             (preferences, key) -> refreshGroq();
     private TextView groqStatus, groqDetails, dndStatus, dndLastAction, connection;
-    private LinearLayout dndOptions;
+    private LinearLayout dndOptions, advancedDnd;
+    private boolean dndAdvancedOpen;
     private final Runnable refreshWatch = new Runnable() {
         @Override public void run() {
             updateWatch();
@@ -205,7 +206,7 @@ public final class SettingsActivity extends Activity {
             return;
         }
         Switch enabled = new Switch(this);
-        enabled.setText("Sync Do Not Disturb");
+        enabled.setText("Follow watch DND");
         enabled.setTextSize(17);
         enabled.setMinHeight(views.dp(48));
         enabled.setChecked(prefs.getBoolean(DndSettings.ENABLED, false));
@@ -221,13 +222,29 @@ public final class SettingsActivity extends Activity {
         dndOptions = views.column();
         card.addView(dndOptions);
         modesAccess = addAction(dndOptions, "Allow Modes access", this::openModesSettings);
-        interval(dndOptions, "Check with screen on", DndSettings.SCREEN_ON, true);
-        interval(dndOptions, "Check with screen off", DndSettings.SCREEN_OFF, false);
-        TextView limits = views.label(
-                "APEX 4 only. Pixel DND can start a 10-minute watch window at the next minute. WristSpan uses its own Android quiet rule. Watch Sleep and Pixel Bedtime are not synced.",
+        TextView basics = views.label(
+                "WristSpan uses its own Android quiet rule. It leaves built-in Do Not Disturb and Bedtime alone.",
                 13, views.muted());
-        views.pad(limits, 0, 7, 0, 0);
-        dndOptions.addView(limits);
+        dndOptions.addView(basics);
+        addAction(dndOptions, "Advanced", () -> {
+            dndAdvancedOpen = !dndAdvancedOpen;
+            updateWatch();
+        });
+        advancedDnd = views.column();
+        dndOptions.addView(advancedDnd);
+        advancedDnd.setVisibility(View.GONE);
+        Switch phoneToWatch = new Switch(this);
+        phoneToWatch.setText("Also send phone quiet mode to the watch");
+        phoneToWatch.setMinHeight(views.dp(48));
+        phoneToWatch.setChecked(prefs.getBoolean(DndSettings.PHONE_TO_WATCH, false));
+        advancedDnd.addView(phoneToWatch);
+        advancedDnd.addView(views.label(
+                "A new Pixel quiet mode can schedule watch DND from the next minute until you turn it off, within the same day. If disconnected, check the watch schedule.",
+                13, views.muted()));
+        phoneToWatch.setOnCheckedChangeListener((button, checked) ->
+                prefs.edit().putBoolean(DndSettings.PHONE_TO_WATCH, checked).apply());
+        interval(advancedDnd, "Check with screen on", DndSettings.SCREEN_ON, true);
+        interval(advancedDnd, "Check with screen off", DndSettings.SCREEN_OFF, false);
         enabled.setOnCheckedChangeListener((button, checked) -> {
             prefs.edit().putBoolean(DndSettings.ENABLED, checked).apply();
             updateWatch();
@@ -303,6 +320,7 @@ public final class SettingsActivity extends Activity {
         boolean granted = getSystemService(NotificationManager.class).isNotificationPolicyAccessGranted();
         modesAccess.setVisibility(granted ? View.GONE : View.VISIBLE);
         dndOptions.setVisibility(enabled ? View.VISIBLE : View.GONE);
+        advancedDnd.setVisibility(enabled && dndAdvancedOpen ? View.VISIBLE : View.GONE);
         dndStatus.setText(!enabled ? "Off" : !granted ? "Modes access required"
                 : !VoiceService.running ? "Waiting for the watch" : VoiceService.dndStatus);
         String last = VoiceService.dndLastAction;

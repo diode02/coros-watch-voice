@@ -7,13 +7,14 @@ public final class CorosDndWireTest {
     @Test public void packetCases() { main(new String[0]); }
 
     public static void main(String[] args) {
-        expect(CorosDndWire.Window.next(LocalTime.of(23, 55)) == null);
+        expect(CorosDndWire.Window.next(LocalTime.of(23, 58)) == null);
+        expect(CorosDndWire.Window.next(LocalTime.of(23, 57)).end() == 23 * 60 + 59);
         var window = CorosDndWire.Window.next(LocalTime.of(19, 39));
-        expect(window.start() == 19 * 60 + 40 && window.end() == 19 * 60 + 50);
+        expect(window.start() == 19 * 60 + 40 && window.end() == 23 * 60 + 59);
         byte[] enable = CorosDndWire.schedule(window, true), disable = CorosDndWire.schedule(window, false);
         expect((enable[0] & 255) == 0x86 && enable[2] == 1 && disable[2] == 0);
-        expect(enable[3] == 19 && enable[4] == 40 && enable[5] == 19 && enable[6] == 50);
-        expect((enable[7] & 255) == 129 && (disable[7] & 255) == 128);
+        expect(enable[3] == 19 && enable[4] == 40 && enable[5] == 23 && enable[6] == 59);
+        expect((enable[7] & 255) == 142 && (disable[7] & 255) == 141);
         expect(CorosDndWire.ack(new byte[] {(byte) 0x86, 0, 1, 1}));
         expect(!CorosDndWire.ack(new byte[] {(byte) 0x86, 0, 1}));
         expect(CorosDndWire.state(new byte[15]) == null);

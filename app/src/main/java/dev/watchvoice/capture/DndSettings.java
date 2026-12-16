@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 
 public final class DndSettings {
     public static final String ENABLED = "enabled";
+    public static final String PHONE_TO_WATCH = "phone_to_watch";
     public static final String SCREEN_ON = "screen_on_seconds";
     public static final String SCREEN_OFF = "screen_off_seconds";
     public static final int DEFAULT_ON = 15, DEFAULT_OFF = 60;

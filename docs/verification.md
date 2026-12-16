@@ -15,6 +15,6 @@ Run the [Gradle and hook checks](development.md#setup-and-checks) relevant to th
 - Enable or reconnect with watch DND already on: the Pixel should follow the watch without requiring both devices to return to normal. Reconnect with the watch in Daily and the Pixel independently quiet: neither mode should be changed. Verify the decision in Settings.
 
 - With both devices in normal mode and no watch schedule, toggle watch DND on and off while the phone remains locked. Hold DND across at least two screen-off intervals; verify the app’s rule both activates and clears before unlocking.
-- Toggle Pixel DND and check the next-minute watch window, early cancellation, and preservation of an existing schedule. Do not mistake unrelated Android quiet rules for WristSpan’s rule.
+- Confirm Pixel quiet changes have no effect on the watch by default. Turn on the Advanced option, toggle Pixel DND, and check the next-minute start, cancellation when quiet mode ends, and preservation of an existing schedule. Verify that manually unmuting the Pixel is respected across reconnects. Do not mistake unrelated Android quiet rules for WristSpan’s rule.
 - Step out of Bluetooth range and back, or test a Bluetooth off/on cycle with permission. Check app reconnect and quiet-rule cleanup. Check that **Disconnect** stops retries and that revoking Modes access does not crash or initiate new sync.
 - Make a new recording with DND sync enabled to check that sharing the connection does not interfere with capture.

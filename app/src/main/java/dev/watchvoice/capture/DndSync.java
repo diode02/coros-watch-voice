@@ -16,6 +16,7 @@ final class DndSync {
     }
 
     private static final String PHONE_RULE = "owns_phone_rule";
+    private static final String PIXEL_OVERRIDE = "pixel_override_for_watch_dnd";
     private static final String WATCH_WARNING = "check_watch_schedule";
     private static final long RESPONSE_MS = 4_000L;
     private static final long LOSS_GRACE_MS = 30_000L;
@@ -39,7 +40,8 @@ final class DndSync {
     private Runnable stopped;
     private final SharedPreferences.OnSharedPreferenceChangeListener preferenceListener =
             (preferences, key) -> {
-                if (DndSettings.ENABLED.equals(key) || DndSettings.SCREEN_ON.equals(key)
+                if (DndSettings.ENABLED.equals(key) || DndSettings.PHONE_TO_WATCH.equals(key)
+                        || DndSettings.SCREEN_ON.equals(key)
                         || DndSettings.SCREEN_OFF.equals(key)) workerPostPreferences();
             };
 
@@ -213,7 +215,7 @@ final class DndSync {
         if (confirming != NONE) {
             if (confirming == START && state.schedule()) {
                 windowVerified = true;
-                remember("Pixel quiet mode scheduled a 10-minute watch DND window.");
+                remember("Pixel quiet mode scheduled DND on the watch for today.");
             } else if (confirming == STOP && !state.schedule()) {
                 clearWindow();
                 remember("Cleared WristSpan’s watch DND window.");
@@ -250,12 +252,20 @@ final class DndSync {
         boolean quiet = filter > NotificationManager.INTERRUPTION_FILTER_ALL;
         // Observe through ownership transitions as well: our own quiet rule is not a new
         // phone-originated request once the watch returns to Daily.
-        DndSourcePolicy.Decision decision = sources.read(state.manual(), quiet, state.schedule());
+        boolean override = prefs.getBoolean(PIXEL_OVERRIDE, false);
+        if (!state.manual() && override) {
+            prefs.edit().remove(PIXEL_OVERRIDE).apply();
+            override = false;
+        }
+        boolean phoneToWatch = prefs.getBoolean(DndSettings.PHONE_TO_WATCH, false);
+        DndSourcePolicy.Decision decision = sources.read(
+                state.manual(), quiet, state.schedule(), phoneToWatch, override);
         if (ownsPhone) {
             if (!state.manual() || !quiet) {
+                if (state.manual() && !quiet) rememberPixelOverride();
                 releasePhone();
                 if (!ownsPhone) {
-                    setStatus(state.manual() ? "Watch DND on; Pixel left as set" : "Ready");
+                    setStatus(state.manual() ? "Pixel override until the next watch toggle" : "Ready");
                     remember(state.manual() ? "Left the Pixel mode as you set it."
                             : "Watch returned to Daily. WristSpan’s Pixel rule was cleared.");
                 }
@@ -263,9 +273,9 @@ final class DndSync {
             return;
         }
         if (windowVerified && state.schedule()) {
-            if (!quiet || android.os.SystemClock.elapsedRealtime() >= watchDeadline) {
+            if (!phoneToWatch || !quiet || android.os.SystemClock.elapsedRealtime() >= watchDeadline) {
                 cancelWindow();
-            } else setStatus("Pixel DND requested a 10-minute watch window");
+            } else setStatus("Watch quiet scheduled by the Pixel");
             return;
         }
         switch (decision) {
@@ -290,6 +300,13 @@ final class DndSync {
                         ? "Check the DND schedule on your watch" : "Existing watch schedule left unchanged");
                 remember("Left the configured watch schedule unchanged.");
             }
+            case PIXEL_OVERRIDE -> {
+                if (!override) {
+                    rememberPixelOverride();
+                    remember("Left the Pixel mode as you set it.");
+                }
+                setStatus("Pixel override until the next watch toggle");
+            }
             case PHONE_REQUEST -> startWatchWindow();
             case NONE -> {
                 if (!quiet && !state.manual() && !state.schedule()) setStatus("Ready");
@@ -297,11 +314,15 @@ final class DndSync {
         }
     }
 
+    private void rememberPixelOverride() {
+        prefs.edit().putBoolean(PIXEL_OVERRIDE, true).apply();
+    }
+
     private void startWatchWindow() {
         LocalTime now = LocalTime.now();
         CorosDndWire.Window next = CorosDndWire.Window.next(now);
         if (next == null) {
-            setStatus("Watch DND window unavailable near midnight");
+            setStatus("Phone-to-watch quiet unavailable at the end of the day");
             return;
         }
         window = next;
