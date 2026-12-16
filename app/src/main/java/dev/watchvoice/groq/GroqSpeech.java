@@ -36,16 +36,20 @@ public final class GroqSpeech {
         File file = keyFile(context);
         if (!file.isFile()) return KeyState.MISSING;
         try {
-            return storedKeyState(Files.readString(file.toPath(), StandardCharsets.UTF_8));
+            return storedKeyState(readKeyText(file));
         } catch (IOException e) {
             return KeyState.INVALID;
         }
     }
 
+    private static String readKeyText(File file) throws IOException {
+        return new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+    }
+
     static String key(Context c) throws IOException {
         File f = keyFile(c);
         if (!f.isFile()) throw new IOException("Set your Groq API key");
-        String k = Files.readString(f.toPath(), StandardCharsets.UTF_8).trim();
+        String k = readKeyText(f).trim();
         if (storedKeyState(k) != KeyState.CONFIGURED) {
             throw new IOException("Set a valid Groq API key");
         }

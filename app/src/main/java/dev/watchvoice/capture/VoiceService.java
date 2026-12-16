@@ -15,6 +15,7 @@ import android.bluetooth.BluetoothGattCharacteristic;
 import android.bluetooth.BluetoothGattService;
 import android.bluetooth.BluetoothManager;
 import android.bluetooth.BluetoothProfile;
+import android.bluetooth.BluetoothStatusCodes;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -237,7 +238,7 @@ public final class VoiceService extends Service {
         if (stopping || gatt == null || dndTx == null || !linkReady || !canConnect()) return false;
         try {
             return gatt.writeCharacteristic(dndTx, packet,
-                    BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE) == 0;
+                    BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE) == BluetoothStatusCodes.SUCCESS;
         } catch (RuntimeException e) {
             log("DND control unavailable: " + e.getClass().getSimpleName());
             return false;
