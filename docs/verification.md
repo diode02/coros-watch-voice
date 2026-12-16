@@ -4,12 +4,15 @@ Run the [Gradle and hook checks](development.md#setup-and-checks) relevant to th
 
 ## Settings and voice
 
+- Check Recordings, Shopping, Settings, and a dialog in both Android light and dark themes. Run the palette contrast test after changing colors.
 - Open Settings from the gear and use both the back arrow and the system Back gesture. Check that controls, section labels, and larger text fit on a small screen.
 - Check **Voice & AI** with no key and with a saved key. A saved key is not proof of a successful Groq call. Do not use or log a real key for automated tests.
 - Capture, play, and share a test recording. Make an explicit two-item shopping request; check both items appear once with source audio. Negated, unsupported, and interrupted requests must not add anything.
 - Test without internet: the audio remains available and a failed request does not change the list. Deleting a disposable clip removes its transcript and link target, not its associated shopping item.
 
 ## DND and reconnect
+
+- Enable or reconnect with watch DND already on: the Pixel should follow the watch without requiring both devices to return to normal. Reconnect with the watch in Daily and the Pixel independently quiet: neither mode should be changed. Verify the decision in Settings.
 
 - With both devices in normal mode and no watch schedule, toggle watch DND on and off while the phone remains locked. Hold DND across at least two screen-off intervals; verify the app’s rule both activates and clears before unlocking.
 - Toggle Pixel DND and check the next-minute watch window, early cancellation, and preservation of an existing schedule. Do not mistake unrelated Android quiet rules for WristSpan’s rule.

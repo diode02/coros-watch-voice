@@ -1,0 +1,13 @@
+<resources>
+    <color name="wrist_background">#15181D</color>
+    <color name="wrist_surface">#20252D</color>
+    <color name="wrist_text">#E8ECF2</color>
+    <color name="wrist_muted">#A9B5C4</color>
+    <color name="wrist_accent">#ADC6E6</color>
+    <color name="wrist_on_accent">#172A43</color>
+    <color name="wrist_selected">#2C3B50</color>
+    <color name="wrist_error">#F7B1AA</color>
+    <color name="wrist_warning">#392E23</color>
+    <color name="wrist_on_warning">#F3CDA1</color>
+    <color name="wrist_ripple">#33ADC6E6</color>
+</resources>

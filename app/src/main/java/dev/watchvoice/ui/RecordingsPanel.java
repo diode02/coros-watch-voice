@@ -1,12 +1,6 @@
 package dev.watchvoice.ui;
 
-import static dev.watchvoice.ui.UiViews.ACCENT;
-import static dev.watchvoice.ui.UiViews.CARD;
-import static dev.watchvoice.ui.UiViews.ERROR;
-import static dev.watchvoice.ui.UiViews.INK;
 import static dev.watchvoice.ui.UiViews.MATCH;
-import static dev.watchvoice.ui.UiViews.MUTED;
-import static dev.watchvoice.ui.UiViews.SELECTED;
 import static dev.watchvoice.ui.UiViews.WRAP;
 
 import android.app.Activity;
@@ -103,28 +97,28 @@ final class RecordingsPanel {
         normalBar = views.row();
         LinearLayout summary = views.column();
         summary.addView(views.title("Recordings", 22));
-        recordingCount = views.label("", 13, MUTED);
+        recordingCount = views.label("", 13, views.muted());
         summary.addView(recordingCount);
         views.grow(normalBar, summary);
-        normalBar.addView(views.action("Select", ACCENT, 0, () -> toggleSelection(null)));
+        normalBar.addView(views.action("Select", views.accent(), 0, () -> toggleSelection(null)));
         header.addView(normalBar);
 
         selectionBar = views.column();
         header.addView(selectionBar);
         LinearLayout selectionHeader = views.row();
-        selectionHeader.addView(views.action("Cancel", ACCENT, 0, this::endSelection));
+        selectionHeader.addView(views.action("Cancel", views.accent(), 0, this::endSelection));
         selectionCount = views.title("", 17);
         selectionCount.setGravity(Gravity.CENTER);
         selectionCount.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         views.grow(selectionHeader, selectionCount);
-        selectAll = views.action("Select all", ACCENT, 0, this::toggleAll);
+        selectAll = views.action("Select all", views.accent(), 0, this::toggleAll);
         selectionHeader.addView(selectAll);
         selectionBar.addView(selectionHeader);
         deleteSelected =
                 views.action(
                         "Delete selected",
-                        ERROR,
-                        CARD,
+                        views.error(),
+                        views.surface(),
                         () -> confirmDelete(new ArrayList<>(selected)));
         selectionBar.addView(deleteSelected, new LinearLayout.LayoutParams(MATCH, WRAP));
 
@@ -165,7 +159,7 @@ final class RecordingsPanel {
                                 + "Connect your watch, then hold its voice button and speak. Saved"
                                 + " recordings will appear here.",
                         16,
-                        MUTED);
+                        views.muted());
         emptyState.setGravity(Gravity.CENTER);
         views.pad(emptyState, 32, 12, 32, 24);
         content.addView(emptyState, new LinearLayout.LayoutParams(MATCH, 0, 1));
@@ -305,7 +299,7 @@ final class RecordingsPanel {
         LinearLayout wrapper = views.column();
         views.pad(wrapper, 0, 0, 0, 8);
         LinearLayout entry = views.row();
-        entry.setBackground(views.surface(checked ? SELECTED : CARD, 19));
+        entry.setBackground(views.surface(checked ? views.selected() : views.surface(), 19));
         views.pad(entry, 9, 7, 5, 7);
         wrapper.addView(entry);
         File wav = RecordingFiles.sidecar(ogg, ".wav");
@@ -322,7 +316,7 @@ final class RecordingsPanel {
             box.setChecked(checked);
             box.setMinWidth(views.dp(48));
             box.setMinHeight(views.dp(48));
-            box.setButtonTintList(ColorStateList.valueOf(ACCENT));
+            box.setButtonTintList(ColorStateList.valueOf(views.accent()));
             box.setContentDescription("Select recording from " + time);
             box.setOnClickListener(v -> toggleSelection(ogg));
             entry.addView(box);
@@ -330,8 +324,8 @@ final class RecordingsPanel {
             Button play =
                     views.action(
                             playing ? "■" : "▶",
-                            playing ? INK : ACCENT,
-                            playing ? ACCENT : SELECTED,
+                            playing ? views.onAccent() : views.accent(),
+                            playing ? views.accent() : views.selected(),
                             () -> player.toggle(name, audio));
             play.setTextSize(17);
             play.setContentDescription((playing ? "Stop" : "Play") + " recording from " + time);
@@ -356,21 +350,21 @@ final class RecordingsPanel {
             secondary += "  ·  " + String.format(Locale.getDefault(), "%.1f s", duration);
         if (metadata.has("complete") && !metadata.optBoolean("complete"))
             secondary += "  ·  Partial";
-        TextView detail = views.label(secondary, 13, MUTED);
+        TextView detail = views.label(secondary, 13, views.muted());
         views.pad(detail, 0, 4, 0, 0);
         copy.addView(detail);
         RecordingLinks.ActionStatus action =
                 RecordingLinks.actionStatus(speech, shoppingSources.contains(name));
         String processingError = speech.isNull("error") ? "" : speech.optString("error", "");
         if (!processingError.isEmpty()) {
-            TextView problem = views.label(processingError, 13, UiViews.ERROR);
+            TextView problem = views.label(processingError, 13, views.error());
             views.pad(problem, 0, 4, 0, 0);
             copy.addView(problem);
         } else if (action == RecordingLinks.ActionStatus.SHOPPING_ADDED && !selecting) {
             Button open =
                     views.action(
                             activity.getString(R.string.recording_action_shopping_open),
-                            ACCENT,
+                            views.accent(),
                             0,
                             () -> openShopping.accept(name));
             open.setTextSize(13);
@@ -384,7 +378,7 @@ final class RecordingsPanel {
                         case NOT_CONFIRMED -> R.string.recording_action_pending;
                         case NONE -> R.string.recording_action_none;
                     };
-            TextView status = views.label(activity.getString(label), 13, MUTED);
+            TextView status = views.label(activity.getString(label), 13, views.muted());
             views.pad(status, 0, 4, 0, 0);
             copy.addView(status);
         }
@@ -403,7 +397,7 @@ final class RecordingsPanel {
                         toggleSelection(ogg);
                         return true;
                     });
-            Button more = views.action("⋮", MUTED, 0, () -> {});
+            Button more = views.action("⋮", views.muted(), 0, () -> {});
             more.setTextSize(24);
             more.setPadding(0, 0, 0, 0);
             more.setContentDescription("Recording actions for " + time);

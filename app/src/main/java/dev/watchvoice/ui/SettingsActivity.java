@@ -1,12 +1,6 @@
 package dev.watchvoice.ui;
 
-import static dev.watchvoice.ui.UiViews.ACCENT;
-import static dev.watchvoice.ui.UiViews.BG;
-import static dev.watchvoice.ui.UiViews.CARD;
-import static dev.watchvoice.ui.UiViews.ERROR;
 import static dev.watchvoice.ui.UiViews.MATCH;
-import static dev.watchvoice.ui.UiViews.MUTED;
-import static dev.watchvoice.ui.UiViews.TEXT;
 
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -54,7 +48,7 @@ public final class SettingsActivity extends Activity {
     private boolean checking;
     private final SharedPreferences.OnSharedPreferenceChangeListener healthListener =
             (preferences, key) -> refreshGroq();
-    private TextView groqStatus, groqDetails, dndStatus, connection;
+    private TextView groqStatus, groqDetails, dndStatus, dndLastAction, connection;
     private LinearLayout dndOptions;
     private final Runnable refreshWatch = new Runnable() {
         @Override public void run() {
@@ -68,7 +62,7 @@ public final class SettingsActivity extends Activity {
         if (Build.VERSION.SDK_INT < 35) getWindow().setDecorFitsSystemWindows(false);
         prefs = DndSettings.prefs(this);
         LinearLayout root = views.column();
-        root.setBackgroundColor(BG);
+        root.setBackgroundColor(views.background());
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             android.graphics.Insets bars = insets.getInsets(
                     WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
@@ -97,7 +91,7 @@ public final class SettingsActivity extends Activity {
         buildConnection(section(content, "Connection"));
         LinearLayout about = section(content, "About");
         about.addView(views.title(getString(R.string.app_name), 18));
-        TextView description = views.label("Unofficial COROS companion", 14, MUTED);
+        TextView description = views.label("Unofficial COROS companion", 14, views.muted());
         views.pad(description, 0, 5, 0, 0);
         about.addView(description);
         setContentView(root);
@@ -105,12 +99,12 @@ public final class SettingsActivity extends Activity {
 
     private LinearLayout section(LinearLayout content, String label) {
         TextView heading = views.title(label, 15);
-        heading.setTextColor(ACCENT);
+        heading.setTextColor(views.muted());
         heading.setAccessibilityHeading(true);
         views.pad(heading, 2, 12, 0, 8);
         content.addView(heading);
         LinearLayout card = views.column();
-        card.setBackground(views.shape(CARD, 20));
+        card.setBackground(views.shape(views.surface(), 20));
         views.pad(card, 16, 13, 16, 13);
         content.addView(card);
         views.gap(content, 8);
@@ -119,11 +113,11 @@ public final class SettingsActivity extends Activity {
 
     private void buildVoice(LinearLayout card) {
         card.addView(views.title("Groq API", 18));
-        groqStatus = views.label("", 15, ACCENT);
+        groqStatus = views.label("", 15, views.accent());
         groqStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         views.pad(groqStatus, 0, 6, 0, 0);
         card.addView(groqStatus);
-        groqDetails = views.label("", 14, MUTED);
+        groqDetails = views.label("", 14, views.muted());
         views.pad(groqDetails, 0, 5, 0, 7);
         card.addView(groqDetails);
         keyButton = addAction(card, "", this::editKey);
@@ -135,7 +129,7 @@ public final class SettingsActivity extends Activity {
     private void refreshGroq() {
         GroqHealth health = GroqHealth.current(this);
         boolean hasKey = health != GroqHealth.MISSING && health != GroqHealth.INVALID;
-        groqStatus.setTextColor(!checking && health.showWarning() ? ERROR : ACCENT);
+        groqStatus.setTextColor(!checking && health.showWarning() ? views.error() : views.accent());
         groqStatus.setText(checking ? "Checking Groq…" : health.title());
         groqDetails.setText(checking ? "Checking the key without sending recordings or transcripts."
                 : health.detail());
@@ -207,7 +201,7 @@ public final class SettingsActivity extends Activity {
 
     private void buildWatch(LinearLayout card) {
         if (Build.VERSION.SDK_INT < 35) {
-            card.addView(views.label("Do Not Disturb sync requires Android 15 or later.", 15, TEXT));
+            card.addView(views.label("Do Not Disturb sync requires Android 15 or later.", 15, views.text()));
             return;
         }
         Switch enabled = new Switch(this);
@@ -216,9 +210,13 @@ public final class SettingsActivity extends Activity {
         enabled.setMinHeight(views.dp(48));
         enabled.setChecked(prefs.getBoolean(DndSettings.ENABLED, false));
         card.addView(enabled);
-        dndStatus = views.label("", 14, MUTED);
+        dndStatus = views.label("", 14, views.muted());
         views.pad(dndStatus, 0, 3, 0, 7);
         card.addView(dndStatus);
+        dndLastAction = views.label("", 13, views.muted());
+        views.pad(dndLastAction, 0, 0, 0, 7);
+        card.addView(dndLastAction);
+
 
         dndOptions = views.column();
         card.addView(dndOptions);
@@ -226,8 +224,8 @@ public final class SettingsActivity extends Activity {
         interval(dndOptions, "Check with screen on", DndSettings.SCREEN_ON, true);
         interval(dndOptions, "Check with screen off", DndSettings.SCREEN_OFF, false);
         TextView limits = views.label(
-                "APEX 4 only. Pixel DND can start a 10-minute watch window at the next minute. Watch Sleep and Pixel Bedtime are not synced.",
-                13, MUTED);
+                "APEX 4 only. Pixel DND can start a 10-minute watch window at the next minute. WristSpan uses its own Android quiet rule. Watch Sleep and Pixel Bedtime are not synced.",
+                13, views.muted());
         views.pad(limits, 0, 7, 0, 0);
         dndOptions.addView(limits);
         enabled.setOnCheckedChangeListener((button, checked) -> {
@@ -247,7 +245,7 @@ public final class SettingsActivity extends Activity {
     }
 
     private void interval(LinearLayout card, String text, String key, boolean interactive) {
-        TextView label = views.label(text, 14, TEXT);
+        TextView label = views.label(text, 14, views.text());
         views.pad(label, 0, 5, 0, 0);
         Spinner choices = new Spinner(this, Spinner.MODE_DROPDOWN);
         choices.setId(View.generateViewId());
@@ -283,14 +281,14 @@ public final class SettingsActivity extends Activity {
 
     private void buildConnection(LinearLayout card) {
         card.addView(views.title("COROS watch", 18));
-        connection = views.label("", 14, MUTED);
+        connection = views.label("", 14, views.muted());
         views.pad(connection, 0, 5, 0, 7);
         card.addView(connection);
         addAction(card, "Connection details", this::diagnostics);
     }
 
     private Button addAction(LinearLayout list, String title, Runnable action) {
-        Button button = views.action(title, ACCENT, UiViews.SELECTED, action);
+        Button button = views.action(title, views.accent(), views.selected(), action);
         list.addView(button, new LinearLayout.LayoutParams(MATCH, UiViews.WRAP));
         return button;
     }
@@ -307,6 +305,10 @@ public final class SettingsActivity extends Activity {
         dndOptions.setVisibility(enabled ? View.VISIBLE : View.GONE);
         dndStatus.setText(!enabled ? "Off" : !granted ? "Modes access required"
                 : !VoiceService.running ? "Waiting for the watch" : VoiceService.dndStatus);
+        String last = VoiceService.dndLastAction;
+        dndLastAction.setVisibility(enabled && !last.isEmpty() ? View.VISIBLE : View.GONE);
+        if (!last.isEmpty()) dndLastAction.setText("Last sync: " + last);
+
     }
 
     private void diagnostics() {
@@ -322,7 +324,7 @@ public final class SettingsActivity extends Activity {
         } catch (IOException e) {
             details += "No connection details yet.";
         }
-        TextView data = views.label(details, 13, TEXT);
+        TextView data = views.label(details, 13, views.text());
         data.setTextIsSelectable(true);
         views.pad(data, 22, 9, 22, 12);
         ScrollView scroll = new ScrollView(this);

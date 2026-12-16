@@ -1,11 +1,6 @@
 package dev.watchvoice.ui;
 
-import static dev.watchvoice.ui.UiViews.ACCENT;
-import static dev.watchvoice.ui.UiViews.BG;
-import static dev.watchvoice.ui.UiViews.CARD;
-import static dev.watchvoice.ui.UiViews.INK;
 import static dev.watchvoice.ui.UiViews.MATCH;
-import static dev.watchvoice.ui.UiViews.MUTED;
 
 import android.Manifest;
 import android.app.Activity;
@@ -62,7 +57,7 @@ public final class MainActivity extends Activity {
         showShopping = state != null && state.getBoolean("shopping");
         configureEdgeToEdge();
         LinearLayout root = views.column();
-        root.setBackgroundColor(BG);
+        root.setBackgroundColor(views.background());
         root.setOnApplyWindowInsetsListener(
                 (v, insets) -> {
                     android.graphics.Insets bars =
@@ -84,16 +79,19 @@ public final class MainActivity extends Activity {
         header.addView(heading);
         views.gap(header, 10);
         LinearLayout tabs = views.row();
-        tabs.setBackground(views.shape(CARD, 26));
+        tabs.setBackground(views.shape(views.surface(), 16));
         views.pad(tabs, 4, 4, 4, 4);
         recordingsTab = tab("Recordings", false);
         shoppingTab = tab("Shopping", true);
         views.grow(tabs, recordingsTab);
         views.grow(tabs, shoppingTab);
         header.addView(tabs);
-        groqNotice = views.action("", INK, ACCENT, this::openSettings);
+        groqNotice = views.action("", views.onWarning(), views.warning(), this::openSettings);
         groqNotice.setVisibility(View.GONE);
-        header.addView(groqNotice);
+        LinearLayout.LayoutParams noticeParams =
+                new LinearLayout.LayoutParams(MATCH, UiViews.WRAP);
+        noticeParams.topMargin = views.dp(8);
+        header.addView(groqNotice, noticeParams);
 
 
         library = views.column();
@@ -102,22 +100,22 @@ public final class MainActivity extends Activity {
         views.pad(panel, 20, 3, 20, 6);
         library.addView(panel);
         LinearLayout card = views.column();
-        card.setBackground(views.shape(CARD, 22));
+        card.setBackground(views.shape(views.surface(), 22));
         views.pad(card, 16, 12, 12, 12);
         panel.addView(card);
         LinearLayout connectionRow = views.row();
         LinearLayout connectionCopy = views.column();
         connectionCopy.addView(views.title(getString(R.string.watch_connection_title), 16));
-        status = views.label("", 13, MUTED);
+        status = views.label("", 13, views.muted());
         views.pad(status, 0, 4, 8, 2);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         connectionCopy.addView(status);
-        connectionHint = views.label("", 12, MUTED);
+        connectionHint = views.label("", 12, views.muted());
         views.pad(connectionHint, 0, 0, 8, 2);
         connectionCopy.addView(connectionHint);
         views.grow(connectionRow, connectionCopy);
         connection =
-                views.action(getString(R.string.watch_connect), INK, ACCENT, this::toggleCapture);
+                views.action(getString(R.string.watch_connect), views.onAccent(), views.accent(), this::toggleCapture);
         connectionRow.addView(connection);
         card.addView(connectionRow);
         views.gap(panel, 9);
@@ -181,8 +179,8 @@ public final class MainActivity extends Activity {
 
     private void styleTab(TextView tab, boolean active) {
         tab.setSelected(active);
-        tab.setTextColor(active ? INK : MUTED);
-        tab.setBackground(views.surface(active ? ACCENT : 0, 23));
+        tab.setTextColor(active ? views.accent() : views.muted());
+        tab.setBackground(views.surface(active ? views.selected() : 0, 12));
     }
 
     @Override

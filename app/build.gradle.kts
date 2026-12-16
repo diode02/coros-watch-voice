@@ -10,8 +10,8 @@ android {
         applicationId = "dev.watchvoice"
         minSdk = 33
         targetSdk = 35
-        versionCode = 14
-        versionName = "0.14"
+        versionCode = 16
+        versionName = "0.16"
     }
 
     compileOptions {

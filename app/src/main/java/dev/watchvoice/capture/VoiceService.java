@@ -54,6 +54,7 @@ public final class VoiceService extends Service {
     public static volatile String status = "";
     public static volatile boolean running;
     public static volatile String dndStatus = "Waiting for the watch";
+    public static volatile String dndLastAction = "";
     private static final UUID DND_SERVICE = UUID.fromString("6e400001-b5a3-f393-e0a9-77656c6f6f70");
     private static final UUID DND_SEND = UUID.fromString("6e400002-b5a3-f393-e0a9-77656c6f6f70");
     private static final UUID DND_RECEIVE = UUID.fromString("6e400003-b5a3-f393-e0a9-77656c6f6f70");

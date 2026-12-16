@@ -13,6 +13,8 @@ import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import dev.watchvoice.R;
+
 /** Shared visual primitives for the native screens. */
 final class UiViews {
     private final Context context;
@@ -21,15 +23,18 @@ final class UiViews {
         this.context = context;
     }
 
-    static final int BG = 0xff101719,
-            CARD = 0xff1a2528,
-            EDGE = 0xff334447,
-            TEXT = 0xffedf6f3,
-            MUTED = 0xffafc4c0,
-            ACCENT = 0xffa5f2d3,
-            INK = 0xff0a3b2e,
-            SELECTED = 0xff26473e,
-            ERROR = 0xffffb4aa;
+    int background() { return context.getColor(R.color.wrist_background); }
+    int surface() { return context.getColor(R.color.wrist_surface); }
+    int text() { return context.getColor(R.color.wrist_text); }
+    int muted() { return context.getColor(R.color.wrist_muted); }
+    int accent() { return context.getColor(R.color.wrist_accent); }
+    int onAccent() { return context.getColor(R.color.wrist_on_accent); }
+    int selected() { return context.getColor(R.color.wrist_selected); }
+    int error() { return context.getColor(R.color.wrist_error); }
+    int warning() { return context.getColor(R.color.wrist_warning); }
+    int onWarning() { return context.getColor(R.color.wrist_on_warning); }
+    int ripple() { return context.getColor(R.color.wrist_ripple); }
+
     static final int MATCH = -1, WRAP = -2;
 
     int dp(int value) {
@@ -45,7 +50,7 @@ final class UiViews {
     }
 
     TextView title(String value, int size) {
-        TextView v = label(value, size, TEXT);
+        TextView v = label(value, size, text());
         v.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         return v;
     }
@@ -71,7 +76,7 @@ final class UiViews {
 
     RippleDrawable surface(int color, int radius) {
         return new RippleDrawable(
-                ColorStateList.valueOf(0x33a5f2d3),
+                ColorStateList.valueOf(ripple()),
                 shape(color, radius),
                 shape(Color.WHITE, radius));
     }
@@ -99,9 +104,9 @@ final class UiViews {
         button.setImageResource(drawable);
         button.setContentDescription(description);
         button.setTooltipText(description);
-        button.setImageTintList(ColorStateList.valueOf(ACCENT));
+        button.setImageTintList(ColorStateList.valueOf(text()));
         button.setScaleType(android.widget.ImageView.ScaleType.CENTER);
-        button.setBackground(surface(CARD, 24));
+        button.setBackground(surface(surface(), 16));
         button.setPadding(0, 0, 0, 0);
         button.setOnClickListener(v -> run.run());
         return button;

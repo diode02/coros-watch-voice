@@ -1,11 +1,5 @@
 package dev.watchvoice.ui;
 
-import static dev.watchvoice.ui.UiViews.ACCENT;
-import static dev.watchvoice.ui.UiViews.CARD;
-import static dev.watchvoice.ui.UiViews.INK;
-import static dev.watchvoice.ui.UiViews.MUTED;
-import static dev.watchvoice.ui.UiViews.SELECTED;
-import static dev.watchvoice.ui.UiViews.TEXT;
 
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -80,22 +74,22 @@ final class ShoppingPanel {
                 views.label(
                         "Hold the watch voice button and say “Shopping, add oat milk and bananas.”",
                         14,
-                        MUTED);
-        tip.setBackground(views.shape(CARD, 18));
+                        views.muted());
+        tip.setBackground(views.shape(views.surface(), 18));
         views.pad(tip, 14, 12, 14, 12);
         shoppingContent.addView(tip);
         views.gap(shoppingContent, 8);
-        heard = views.label("", 14, MUTED);
+        heard = views.label("", 14, views.muted());
         shoppingContent.addView(heard);
-        actionStatus = views.label("", 14, ACCENT);
+        actionStatus = views.label("", 14, views.accent());
         shoppingContent.addView(actionStatus);
         views.gap(shoppingContent, 8);
         LinearLayout addRow = views.row();
-        views.grow(addRow, views.action("+ Add item", INK, ACCENT, () -> editItem(null, null)));
+        views.grow(addRow, views.action("+ Add item", views.onAccent(), views.accent(), () -> editItem(null, null)));
         clearChecked =
                 views.action(
                         "Clear checked",
-                        ACCENT,
+                        views.accent(),
                         0,
                         () -> {
                             try {
@@ -108,7 +102,7 @@ final class ShoppingPanel {
         addRow.addView(clearChecked);
         shoppingContent.addView(addRow);
         views.gap(shoppingContent, 10);
-        recordingContext = views.label("", 14, ACCENT);
+        recordingContext = views.label("", 14, views.accent());
         views.pad(recordingContext, 8, 4, 8, 10);
         recordingContext.setVisibility(View.GONE);
         shoppingContent.addView(recordingContext);
@@ -180,7 +174,7 @@ final class ShoppingPanel {
             View firstMatch = null;
             boolean checkedExists = false;
             if (items.length() == 0) {
-                TextView empty = views.label("Your shopping list is empty.", 15, MUTED);
+                TextView empty = views.label("Your shopping list is empty.", 15, views.muted());
                 views.pad(empty, 8, 18, 8, 18);
                 shopping.addView(empty);
             }
@@ -194,15 +188,15 @@ final class ShoppingPanel {
                 boolean linked = RecordingLinks.validSource(source);
                 boolean highlighted = source.equals(focusedRecording);
                 if (highlighted && firstMatch == null) firstMatch = entry;
-                entry.setBackground(views.shape(highlighted ? SELECTED : CARD, 16));
+                entry.setBackground(views.shape(highlighted ? views.selected() : views.surface(), 16));
                 views.pad(entry, 10, 3, 7, 3);
                 CheckBox box = new CheckBox(activity);
                 box.setText(name);
                 box.setTextSize(16);
-                box.setTextColor(TEXT);
+                box.setTextColor(views.text());
                 box.setChecked(checked);
                 box.setMinHeight(views.dp(48));
-                box.setButtonTintList(ColorStateList.valueOf(ACCENT));
+                box.setButtonTintList(ColorStateList.valueOf(views.accent()));
                 box.setOnCheckedChangeListener(
                         (b, on) -> {
                             try {
@@ -219,7 +213,7 @@ final class ShoppingPanel {
                     Button play =
                             views.action(
                                     activity.getString(R.string.shopping_recording_play),
-                                    ACCENT,
+                                    views.accent(),
                                     0,
                                     () -> playRecording(source));
                     entry.addView(play);
@@ -229,11 +223,11 @@ final class ShoppingPanel {
                             views.label(
                                     activity.getString(R.string.shopping_recording_unavailable),
                                     12,
-                                    MUTED);
+                                    views.muted());
                     views.pad(unavailable, 8, 0, 0, 6);
                     itemContent.addView(unavailable);
                 }
-                entry.addView(views.action("Edit", ACCENT, 0, () -> editItem(id, name)));
+                entry.addView(views.action("Edit", views.accent(), 0, () -> editItem(id, name)));
                 shopping.addView(entry);
                 views.gap(shopping, 6);
             }

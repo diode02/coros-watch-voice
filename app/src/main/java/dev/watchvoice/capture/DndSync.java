@@ -31,7 +31,8 @@ final class DndSync {
     private final Runnable stale = this::releasePhone;
     private final Runnable expire = this::nudge;
     private final Runnable endShutdown = this::completeShutdown;
-    private boolean linked, enabled, armed, ownsPhone, windowVerified, losing, closed, shuttingDown;
+    private final DndSourcePolicy sources = new DndSourcePolicy();
+    private boolean linked, enabled, ownsPhone, windowVerified, losing, closed, shuttingDown;
     private int pending = NONE, confirming = NONE;
     private long watchDeadline;
     private CorosDndWire.Window window;
@@ -67,13 +68,13 @@ final class DndSync {
 
     void linked() {
         linked = true;
-        armed = false;
+        sources.reset();
         preferencesChanged();
     }
 
     void unlinked() {
         linked = false;
-        armed = false;
+        sources.reset();
         resetReads();
         window = null; // No blind writes after a disconnect: only the enabled bit is known.
         windowVerified = false;
@@ -88,7 +89,7 @@ final class DndSync {
         boolean next = prefs.getBoolean(DndSettings.ENABLED, false) && !shuttingDown;
         if (next != enabled) {
             enabled = next;
-            armed = false;
+            sources.reset();
         }
         if (!enabled || !access()) releasePhone();
         powerHold();
@@ -117,6 +118,7 @@ final class DndSync {
 
     private void phoneRule(boolean quiet) {
         if (!access()) return;
+        boolean previouslyOwned = ownsPhone;
         try {
             if (quiet && !ownsPhone) {
                 ownsPhone = true; // Persist first so an interrupted call can be cleaned up on restart.
@@ -130,6 +132,10 @@ final class DndSync {
                 prefs.edit().remove(PHONE_RULE).apply();
             }
         } catch (SecurityException ignored) {
+            if (quiet && !previouslyOwned) {
+                ownsPhone = false;
+                prefs.edit().remove(PHONE_RULE).apply();
+            }
             setStatus("Allow Modes access to manage DND");
         }
     }
@@ -165,7 +171,6 @@ final class DndSync {
 
     private void responseTimedOut() {
         if (pending == START || pending == STOP || confirming != NONE) {
-            armed = false;
             window = null;
             windowVerified = false;
             confirming = NONE;
@@ -206,9 +211,14 @@ final class DndSync {
         worker.removeCallbacks(stale);
         losing = false;
         if (confirming != NONE) {
-            if (confirming == START && state.schedule()) windowVerified = true;
-            else if (confirming == STOP && !state.schedule()) clearWindow();
-            else { window = null; windowVerified = false; armed = false; }
+            if (confirming == START && state.schedule()) {
+                windowVerified = true;
+                remember("Pixel quiet mode scheduled a 10-minute watch DND window.");
+            } else if (confirming == STOP && !state.schedule()) {
+                clearWindow();
+                remember("Cleared WristSpan’s watch DND window.");
+            }
+            else { window = null; windowVerified = false; }
             confirming = NONE;
         }
         if (!state.schedule() && prefs.getBoolean(WATCH_WARNING, false)) clearWindow();
@@ -231,58 +241,72 @@ final class DndSync {
     }
 
     private void apply(CorosDndWire.State state) {
-        int filter = modes.getCurrentInterruptionFilter();
-        boolean quiet = filter > NotificationManager.INTERRUPTION_FILTER_ALL;
         if (!access() || !enabled) {
             if (windowVerified && state.schedule()) cancelWindow();
             return;
         }
+        int filter = modes.getCurrentInterruptionFilter();
         if (filter == NotificationManager.INTERRUPTION_FILTER_UNKNOWN) return;
+        boolean quiet = filter > NotificationManager.INTERRUPTION_FILTER_ALL;
+        // Observe through ownership transitions as well: our own quiet rule is not a new
+        // phone-originated request once the watch returns to Daily.
+        DndSourcePolicy.Decision decision = sources.read(state.manual(), quiet, state.schedule());
         if (ownsPhone) {
             if (!state.manual() || !quiet) {
                 releasePhone();
-                armed = false;
-            }
-            setStatus(ownsPhone ? "Watch DND is on" : "Waiting for both devices to return to normal");
+                if (!ownsPhone) {
+                    setStatus(state.manual() ? "Watch DND on; Pixel left as set" : "Ready");
+                    remember(state.manual() ? "Left the Pixel mode as you set it."
+                            : "Watch returned to Daily. WristSpan’s Pixel rule was cleared.");
+                }
+            } else setStatus("Following watch DND");
             return;
         }
         if (windowVerified && state.schedule()) {
             if (!quiet || android.os.SystemClock.elapsedRealtime() >= watchDeadline) {
-                armed = false;
                 cancelWindow();
             } else setStatus("Pixel DND requested a 10-minute watch window");
             return;
         }
-        if (state.schedule()) {
-            armed = false;
-            setStatus(prefs.getBoolean(WATCH_WARNING, false)
-                    ? "Check the DND schedule on your watch" : "Existing watch schedule left unchanged");
-            return;
+        switch (decision) {
+            case FOLLOW_WATCH -> {
+                phoneRule(true);
+                if (ownsPhone) {
+                    setStatus("Following watch DND");
+                    remember("Watch DND turned on WristSpan’s Pixel rule.");
+                }
+            }
+            case KEEP_PHONE_QUIET -> {
+                setStatus("Watch and Pixel are already quiet");
+                remember("Watch DND was on. The existing Pixel quiet mode was left alone.");
+            }
+            case WATCH_DAILY -> {
+                setStatus(quiet ? "Watch Daily; Pixel quiet mode left unchanged" : "Ready");
+                remember(quiet ? "Watch was in Daily. The existing Pixel quiet mode was left alone."
+                        : "Watch was in Daily. No Pixel mode was changed.");
+            }
+            case EXISTING_SCHEDULE -> {
+                setStatus(prefs.getBoolean(WATCH_WARNING, false)
+                        ? "Check the DND schedule on your watch" : "Existing watch schedule left unchanged");
+                remember("Left the configured watch schedule unchanged.");
+            }
+            case PHONE_REQUEST -> startWatchWindow();
+            case NONE -> {
+                if (!quiet && !state.manual() && !state.schedule()) setStatus("Ready");
+            }
         }
-        if (!quiet && !state.manual()) {
-            armed = true;
-            setStatus("Ready");
-            return;
-        }
-        if (!armed || (quiet && state.manual())) {
-            armed = false;
-            setStatus("Waiting for both devices to return to normal");
-            return;
-        }
-        if (state.manual()) {
-            phoneRule(true);
-            setStatus("Watch DND is on");
-            return;
-        }
-        CorosDndWire.Window next = CorosDndWire.Window.next(LocalTime.now());
+    }
+
+    private void startWatchWindow() {
+        LocalTime now = LocalTime.now();
+        CorosDndWire.Window next = CorosDndWire.Window.next(now);
         if (next == null) {
-            armed = false;
             setStatus("Watch DND window unavailable near midnight");
             return;
         }
         window = next;
         prefs.edit().putBoolean(WATCH_WARNING, true).commit();
-        long delay = (next.end() * 60L - LocalTime.now().toSecondOfDay()) * 1_000L;
+        long delay = (next.end() * 60L - now.toSecondOfDay()) * 1_000L;
         watchDeadline = android.os.SystemClock.elapsedRealtime() + delay;
         worker.postDelayed(expire, delay);
         request(START, CorosDndWire.schedule(next, true));
@@ -329,5 +353,6 @@ final class DndSync {
         setStatus("Waiting for the watch");
     }
 
+    private static void remember(String value) { VoiceService.dndLastAction = value; }
     private static void setStatus(String value) { VoiceService.dndStatus = value; }
 }

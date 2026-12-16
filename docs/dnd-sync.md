@@ -2,7 +2,7 @@
 
 ## Enable sync
 
-With an APEX 4 on Android 15 or later, connect in WristSpan and open **Settings → Watch & modes → Sync Do Not Disturb**. Grant **Modes access** and start with both devices in normal mode. Sync is off by default. Default checks are 15 seconds with the phone screen on and 60 seconds with it off; both can be changed in Settings.
+With an APEX 4 on Android 15 or later, connect in WristSpan and open **Settings → Watch & modes → Sync Do Not Disturb**. Grant **Modes access**. Sync is off by default. On connect or reconnect WristSpan checks the watch first, even if DND is already on. Settings shows the last sync decision. If the watch is in Daily mode and the Pixel is already quiet, WristSpan leaves the Pixel mode alone and does not send that existing quiet state to the watch. Default checks are 15 seconds with the phone screen on and 60 seconds with it off; both can be changed in Settings.
 
 ## What sync does
 
@@ -11,7 +11,7 @@ With an APEX 4 on Android 15 or later, connect in WristSpan and open **Settings 
 | Watch → phone | Manual watch DND adds or removes WristSpan’s own Android quiet rule. |
 | Phone → watch | Pixel quiet mode can request one 10-minute DND window, starting at the next whole minute. Turning quiet mode off early requests cancellation of a confirmed window. It does not extend indefinitely or start a window across midnight. |
 
-Native watch Sleep and Pixel Bedtime are not synchronized. Android’s overall notification filter does not reliably identify the mode behind it. WristSpan does not own another app’s Android quiet rule, and it does not replace an existing watch schedule.
+Native watch Sleep and Pixel Bedtime are not synchronized. Android’s overall notification filter does not reliably identify the mode behind it. Android 15 and later create an app-managed rule when WristSpan activates its quiet mode; the built-in DND toggle remains separate. WristSpan does not own another app’s Android quiet rule, and it does not replace an existing watch schedule.
 
 ## Connection and cleanup
 
