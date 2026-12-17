@@ -41,10 +41,11 @@ import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 
 public final class SettingsActivity extends Activity {
+    static final String OPEN_CONNECTION = "open_watch_connection";
     private final UiViews views = new UiViews(this);
     private final Handler ui = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
-    private Button keyButton, checkButton, getKeyButton, modesAccess;
+    private Button keyButton, checkButton, getKeyButton, modesAccess, connectButton;
     private boolean checking;
     private final SharedPreferences.OnSharedPreferenceChangeListener healthListener =
             (preferences, key) -> refreshGroq();
@@ -89,13 +90,17 @@ public final class SettingsActivity extends Activity {
         root.addView(scroll, new LinearLayout.LayoutParams(MATCH, 0, 1));
         buildVoice(section(content, "Voice & AI"));
         buildWatch(section(content, "Watch & modes"));
-        buildConnection(section(content, "Connection"));
+        LinearLayout connectionCard = section(content, "Connection");
+        buildConnection(connectionCard);
         LinearLayout about = section(content, "About");
         about.addView(views.title(getString(R.string.app_name), 18));
         TextView description = views.label("Unofficial COROS companion", 14, views.muted());
         views.pad(description, 0, 5, 0, 0);
         about.addView(description);
         setContentView(root);
+        if (state == null && getIntent().getBooleanExtra(OPEN_CONNECTION, false)) {
+            scroll.post(() -> scroll.scrollTo(0, connectionCard.getTop() - views.dp(8)));
+        }
     }
 
     private LinearLayout section(LinearLayout content, String label) {
@@ -301,6 +306,11 @@ public final class SettingsActivity extends Activity {
         connection = views.label("", 14, views.muted());
         views.pad(connection, 0, 5, 0, 7);
         card.addView(connection);
+        connectButton = addAction(card, "", () -> {
+            WatchConnection.toggle(this);
+            updateWatch();
+        });
+        views.gap(card, 6);
         addAction(card, "Connection details", this::diagnostics);
     }
 
@@ -312,8 +322,11 @@ public final class SettingsActivity extends Activity {
 
     private void updateWatch() {
         if (connection != null) {
-            connection.setText(VoiceService.running && !VoiceService.status.isEmpty()
-                    ? VoiceService.status : "Connect from the Recordings tab.");
+            boolean requested = VoiceService.connectionRequested(this);
+            connection.setText(!requested ? getString(R.string.watch_disconnected)
+                    : VoiceService.running && !VoiceService.status.isEmpty()
+                            ? VoiceService.status : getString(R.string.watch_connecting));
+            connectButton.setText(requested ? R.string.watch_disconnect : R.string.watch_connect);
         }
         if (dndStatus == null) return;
         boolean enabled = prefs.getBoolean(DndSettings.ENABLED, false);
@@ -353,10 +366,18 @@ public final class SettingsActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        WatchConnection.restore(this);
         GroqHealth.preferences(this).registerOnSharedPreferenceChangeListener(healthListener);
         refreshGroq();
         ui.removeCallbacks(refreshWatch);
         ui.post(refreshWatch);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        WatchConnection.permissionResult(this, code);
+        updateWatch();
     }
 
     @Override protected void onPause() {

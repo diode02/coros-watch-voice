@@ -1,226 +1,563 @@
 package dev.watchvoice.ui;
 
+import static dev.watchvoice.ui.UiViews.MATCH;
+import static dev.watchvoice.ui.UiViews.WRAP;
+
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
-import android.content.Context;
-import android.os.SystemClock;
+import android.content.Intent;
+import android.content.res.ColorStateList;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
+import android.view.inputmethod.InputMethodManager;
 import android.view.Gravity;
 import android.view.View;
-import android.view.ViewGroup;
-import android.view.inputmethod.EditorInfo;
-import android.view.inputmethod.InputMethodManager;
 import android.widget.BaseAdapter;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
-import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ListView;
-import android.widget.ScrollView;
+import android.widget.PopupMenu;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import dev.watchvoice.R;
+import dev.watchvoice.storage.InboxSearch;
 import dev.watchvoice.storage.RecordingFiles;
 import dev.watchvoice.storage.RecordingLinks;
 import dev.watchvoice.storage.ShoppingStore;
-import dev.watchvoice.storage.VoiceInbox;
+
+import org.json.JSONObject;
 
 import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.text.DateFormat;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 
-/** A searchable, audio-backed view of recordings that did not add items to Shopping. */
 final class InboxPanel {
-    private static final long REFRESH_MS = 2_500;
     private final Activity activity;
     private final UiViews views;
-    private final File directory;
-    private final VoiceInbox inbox = new VoiceInbox();
-    private final ExecutorService reader = Executors.newSingleThreadExecutor();
+    private final Runnable onSelectionChanged;
+    private final Consumer<String> openShopping;
     private final RecordingPlayer player;
-    private final LinearLayout root;
+    private Set<String> shoppingSources = Collections.emptySet();
+    private final LinearLayout content;
+    private final File directory;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final ExecutorService filesIo = Executors.newSingleThreadExecutor();
+    private final Set<String> selected = new LinkedHashSet<>();
+    private boolean selecting, deleting, refreshing, closed;
+    private TextView selectionCount, recordingCount, emptyState;
+    private LinearLayout selectionBar, normalBar;
+    private Button deleteSelected, selectAll, clearSearch;
+    private LinearLayout searchRow;
     private final EditText search;
-    private final Button clear;
-    private final TextView empty;
-    private final NotesAdapter adapter = new NotesAdapter();
-    private final DateFormat dates = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT);
-    private List<VoiceInbox.Note> notes = List.of(), results = List.of();
-    private boolean loading, loaded, closed;
-    private long nextRead;
-    private AlertDialog detailDialog;
-    private String detailSource;
+    private ListView recordingList;
+    private File[] files = new File[0];
+    private String listSignature, appliedQuery = "";
+    private BaseAdapter recordingAdapter;
+    private AlertDialog noteDialog;
+    private String noteSource;
 
-    InboxPanel(Activity activity, UiViews views, String initialQuery) {
+    InboxPanel(
+            Activity activity,
+            UiViews views,
+            Bundle state,
+            Runnable onSelectionChanged,
+            Consumer<String> openShopping) {
         this.activity = activity;
         this.views = views;
+        this.onSelectionChanged = onSelectionChanged;
+        this.openShopping = openShopping;
+        player =
+                new RecordingPlayer(
+                        () -> {
+                            if (recordingAdapter != null) recordingAdapter.notifyDataSetChanged();
+                            if (noteDialog != null && noteDialog.isShowing()) {
+                                Button play = noteDialog.getButton(AlertDialog.BUTTON_NEUTRAL);
+                                if (play != null) play.setText(playerLabel());
+                            }
+                        },
+                        () -> notice(activity.getString(R.string.recording_play_failed)));
         directory = RecordingFiles.directory(activity);
-        player = new RecordingPlayer(this::updatePlayback, () -> notice("Could not play this recording."));
-        root = views.column();
-        root.setFocusableInTouchMode(true);
-        views.pad(root, 20, 3, 20, 0);
-        TextView title = views.title("Voice Inbox", 22);
-        title.setAccessibilityHeading(true);
-        root.addView(title);
-        TextView subtitle = views.label("Voice notes that didn’t add items to Shopping.", 14, views.muted());
-        views.pad(subtitle, 0, 4, 0, 8);
-        root.addView(subtitle);
+        if (state != null) {
+            selecting = state.getBoolean("selecting");
+            ArrayList<String> names = state.getStringArrayList("selected");
+            if (names != null) selected.addAll(names);
+        }
+        content = views.column();
+        content.setFocusableInTouchMode(true);
+        LinearLayout header = views.column();
+        views.pad(header, 20, 0, 20, 6);
+        content.addView(header);
+        normalBar = views.row();
+        LinearLayout summary = views.column();
+        summary.addView(views.title("Voice Inbox", 22));
+        recordingCount = views.label("", 13, views.muted());
+        summary.addView(recordingCount);
+        views.grow(normalBar, summary);
+        normalBar.addView(views.action("Select", views.accent(), 0, () -> toggleSelection(null)));
+        header.addView(normalBar);
 
-        LinearLayout searchRow = views.row();
+        searchRow = views.row();
         searchRow.setBackground(views.shape(views.surface(), 14));
         search = new EditText(activity);
         search.setSingleLine(true);
         search.setSaveEnabled(false);
-        search.setHint("Search notes");
-        search.setContentDescription("Search voice notes");
+        search.setHint("Search transcripts");
+        search.setContentDescription("Search Inbox");
         search.setTextColor(views.text());
         search.setHintTextColor(views.muted());
         search.setBackground(null);
         search.setMinHeight(views.dp(48));
-        search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         views.pad(search, 14, 0, 8, 0);
         views.grow(searchRow, search);
-        clear = views.action("Clear", views.accent(), 0, () -> search.setText(""));
-        clear.setContentDescription("Clear note search");
-        searchRow.addView(clear);
-        root.addView(searchRow);
-        views.gap(root, 8);
-
-        FrameLayout body = new FrameLayout(activity);
-        root.addView(body, new LinearLayout.LayoutParams(UiViews.MATCH, 0, 1));
-        ListView list = new ListView(activity);
-        list.setDivider(null);
-        list.setItemsCanFocus(true);
-        list.setClipToPadding(false);
-        views.pad(list, 0, 0, 0, 10);
-        body.addView(list, new FrameLayout.LayoutParams(UiViews.MATCH, UiViews.MATCH));
-        empty = views.label("", 15, views.muted());
-        empty.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.TOP);
-        views.pad(empty, 16, 24, 16, 8);
-        body.addView(empty, new FrameLayout.LayoutParams(UiViews.MATCH, UiViews.MATCH));
-        list.setEmptyView(empty);
-        list.setAdapter(adapter);
-
-        search.setText(initialQuery);
+        clearSearch = views.action("Clear", views.accent(), 0, () -> search.setText(""));
+        clearSearch.setContentDescription("Clear Inbox search");
+        searchRow.addView(clearSearch);
+        header.addView(searchRow);
+        views.gap(header, 6);
+        if (state != null) search.setText(state.getString("inboxQuery", ""));
+        clearSearch.setVisibility(search.length() == 0 ? View.GONE : View.VISIBLE);
         search.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                render();
+            @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence value, int start, int before, int count) {
+                clearSearch.setVisibility(value.length() == 0 ? View.GONE : View.VISIBLE);
+                selectionViews();
+                refresh();
             }
-            @Override public void afterTextChanged(Editable s) {}
+            @Override public void afterTextChanged(Editable value) {}
         });
-        search.setOnEditorActionListener((view, action, event) -> {
-            if (action != EditorInfo.IME_ACTION_SEARCH) return false;
-            hideKeyboard();
-            return true;
-        });
-        render();
+
+        selectionBar = views.column();
+        header.addView(selectionBar);
+        LinearLayout selectionHeader = views.row();
+        selectionHeader.addView(views.action("Cancel", views.accent(), 0, this::endSelection));
+        selectionCount = views.title("", 17);
+        selectionCount.setGravity(Gravity.CENTER);
+        selectionCount.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        views.grow(selectionHeader, selectionCount);
+        selectAll = views.action("Select all", views.accent(), 0, this::toggleAll);
+        selectionHeader.addView(selectAll);
+        selectionBar.addView(selectionHeader);
+        deleteSelected =
+                views.action(
+                        "Delete selected",
+                        views.error(),
+                        views.surface(),
+                        () -> confirmDelete(new ArrayList<>(selected)));
+        selectionBar.addView(deleteSelected, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        recordingList = new ListView(activity);
+        recordingList.setDivider(null);
+        recordingList.setDividerHeight(0);
+        recordingList.setClipToPadding(false);
+        views.pad(recordingList, 20, 2, 20, 12);
+        recordingList.setSelector(android.R.color.transparent);
+        recordingAdapter =
+                new BaseAdapter() {
+                    @Override
+                    public int getCount() {
+                        return files.length;
+                    }
+
+                    @Override
+                    public File getItem(int position) {
+                        return files[position];
+                    }
+
+                    @Override
+                    public long getItemId(int position) {
+                        return position;
+                    }
+
+                    @Override
+                    public View getView(
+                            int position, View convertView, android.view.ViewGroup parent) {
+                        return recordingRow(getItem(position));
+                    }
+                };
+        recordingList.setAdapter(recordingAdapter);
+        content.addView(recordingList, new LinearLayout.LayoutParams(MATCH, 0, 1));
+        emptyState =
+                views.label(
+                                                        "No recordings yet. Connect in Settings, then speak into your watch.",
+                        16,
+                        views.muted());
+        emptyState.setGravity(Gravity.CENTER);
+        views.pad(emptyState, 32, 12, 32, 24);
+        content.addView(emptyState, new LinearLayout.LayoutParams(MATCH, 0, 1));
     }
 
-    View view() { return root; }
-    String searchQuery() { return search.getText().toString(); }
+    View view() {
+        return content;
+    }
 
-    void open() {
-        nextRead = 0;
-        refresh();
+    boolean isSelecting() {
+        return selecting;
+    }
+
+    void saveState(Bundle state) {
+        state.putBoolean("selecting", selecting);
+        state.putStringArrayList("selected", new ArrayList<>(selected));
+        state.putString("inboxQuery", search.getText().toString());
+    }
+
+    void close() {
+        closed = true;
+        dismissPage();
+        filesIo.shutdown();
     }
 
     void refresh() {
-        long now = SystemClock.elapsedRealtime();
-        if (closed || loading || now < nextRead) return;
-        loading = true;
-        nextRead = now + REFRESH_MS;
-        reader.execute(() -> {
-            Set<String> sources;
-            try {
-                sources = RecordingLinks.shoppingSources(ShoppingStore.items(activity));
-            } catch (IllegalStateException unavailable) {
-                sources = Set.of(); // Explicit successful action metadata still excludes those notes.
-            }
-            List<VoiceInbox.Note> newNotes = inbox.read(directory, sources);
-            activity.runOnUiThread(() -> {
-                loading = false;
-                if (closed) return;
-                if (!loaded || !notes.equals(newNotes)) {
-                    loaded = true;
-                    notes = newNotes;
-                    render();
-                }
-            });
-        });
+        if (refreshing || closed) return;
+        refreshing = true;
+        String query = search.getText().toString().trim();
+        filesIo.execute(
+                () -> {
+                    File[] fresh = RecordingFiles.list(directory);
+                    StringBuilder signature = new StringBuilder();
+                    List<File> matching = new ArrayList<>();
+                    java.util.function.Predicate<String> filter = InboxSearch.forQuery(query);
+                    for (File f : fresh) {
+                        File wav = RecordingFiles.sidecar(f, ".wav");
+                        File meta = RecordingFiles.sidecar(f, ".json");
+                        File speech = RecordingFiles.sidecar(f, ".speech.json");
+                        if (!query.isEmpty()
+                                && !filter.test(readJson(speech).optString("text", ""))) {
+                            continue;
+                        }
+                        matching.add(f);
+                        signature
+                                .append(f.getName())
+                                .append(':')
+                                .append(wav.isFile())
+                                .append(':')
+                                .append(meta.length())
+                                .append(':')
+                                .append(speech.length())
+                                .append(':')
+                                .append(speech.lastModified())
+                                .append(';');
+                    }
+                    Set<String> sources = loadShoppingSources();
+                    ui.post(
+                            () -> {
+                                if (closed) return;
+                                refreshing = false;
+                                if (!query.equals(search.getText().toString().trim())) {
+                                    refresh();
+                                    return;
+                                }
+                                String next = signature.toString();
+                                appliedQuery = query;
+                                if (!next.equals(listSignature)
+                                        || !sources.equals(shoppingSources)) {
+                                    shoppingSources = sources;
+                                    listSignature = next;
+                                    files = matching.toArray(new File[0]);
+                                    Set<String> names = new HashSet<>();
+                                    for (File f : files) names.add(f.getName());
+                                    selected.retainAll(names);
+                                    if (files.length == 0) selecting = false;
+                                    recordingAdapter.notifyDataSetChanged();
+                                }
+                                selectionViews();
+                            });
+                });
     }
 
-    private void render() {
-        String query = searchQuery();
-        clear.setVisibility(query.isEmpty() ? View.GONE : View.VISIBLE);
-        results = VoiceInbox.search(notes, query);
-        empty.setText(!loaded ? "Loading voice notes…"
-                : !query.trim().isEmpty() ? "No notes match your search."
-                : "No voice notes yet. Record an idea or a note from your watch.");
-        adapter.notifyDataSetChanged();
-    }
-
-    private void toggle(VoiceInbox.Note note) {
-        File audio = RecordingLinks.audioFor(directory, note.source());
-        if (audio == null) {
-            notice("The original recording is no longer available.");
-            nextRead = 0;
-            refresh();
-            return;
+    private Set<String> loadShoppingSources() {
+        try {
+            return RecordingLinks.shoppingSources(ShoppingStore.items(activity));
+        } catch (IllegalStateException unreadableList) {
+            return Collections.emptySet();
         }
-        player.toggle(note.source(), audio);
     }
 
-    private void showNote(VoiceInbox.Note note) {
+    private void selectionViews() {
+        onSelectionChanged.run();
+        normalBar.setVisibility(selecting ? View.GONE : View.VISIBLE);
+        selectionBar.setVisibility(selecting ? View.VISIBLE : View.GONE);
+        searchRow.setVisibility(selecting ? View.GONE : View.VISIBLE);
+        emptyState.setText(appliedQuery.isEmpty()
+                ? "No recordings yet. Connect in Settings, then speak into your watch."
+                : "No recordings match your search.");
+        boolean canSelect = files.length > 0 && appliedQuery.equals(search.getText().toString().trim());
+        normalBar.getChildAt(1).setEnabled(canSelect);
+        normalBar.getChildAt(1).setAlpha(canSelect ? 1f : .4f);
+        recordingList.setVisibility(files.length == 0 ? View.GONE : View.VISIBLE);
+        emptyState.setVisibility(files.length == 0 ? View.VISIBLE : View.GONE);
+        recordingCount.setText(
+                activity.getResources()
+                        .getQuantityString(R.plurals.recording_count, files.length, files.length));
+        selectionCount.setText(activity.getString(R.string.selection_count, selected.size()));
+        selectAll.setText(areAllSelected() ? activity.getString(R.string.deselect_all)
+                : appliedQuery.isEmpty() ? activity.getString(R.string.select_all) : "Select results");
+        selectAll.setEnabled(!deleting);
+        boolean enabled = !selected.isEmpty() && !deleting;
+        deleteSelected.setEnabled(enabled);
+        deleteSelected.setAlpha(enabled ? 1f : .45f);
+        deleteSelected.setText(
+                deleting
+                        ? R.string.deleting
+                        : areAllSelected() && appliedQuery.isEmpty()
+                                ? R.string.delete_all_recordings
+                                : R.string.delete_selected);
+    }
+
+    private boolean areAllSelected() {
+        return files.length > 0 && selected.size() == files.length;
+    }
+
+    private void toggleSelection(File file) {
+        if (deleting || files.length == 0 || !appliedQuery.equals(search.getText().toString().trim())) return;
+        if (!selecting) {
+            selecting = true;
+            hideKeyboard();
+            releasePlayer();
+        }
+        if (file != null && !selected.add(file.getName())) selected.remove(file.getName());
+        selectionViews();
+        recordingAdapter.notifyDataSetChanged();
+    }
+
+    void endSelection() {
+        selecting = false;
+        selected.clear();
+        selectionViews();
+        recordingAdapter.notifyDataSetChanged();
+    }
+
+    private void toggleAll() {
+        if (deleting) return;
+        boolean all = areAllSelected();
+        selected.clear();
+        if (!all) for (File f : files) selected.add(f.getName());
+        selectionViews();
+        recordingAdapter.notifyDataSetChanged();
+    }
+
+    private View recordingRow(File ogg) {
+        String name = ogg.getName();
+        boolean checked = selected.contains(name);
+        LinearLayout wrapper = views.column();
+        views.pad(wrapper, 0, 0, 0, 8);
+        LinearLayout entry = views.row();
+        entry.setBackground(views.surface(checked ? views.selected() : views.surface(), 19));
+        views.pad(entry, 9, 7, 5, 7);
+        wrapper.addView(entry);
+        File wav = RecordingFiles.sidecar(ogg, ".wav");
+        File audio = wav.isFile() ? wav : ogg;
+        JSONObject metadata = readJson(RecordingFiles.sidecar(ogg, ".json"));
+        JSONObject speech = readJson(RecordingFiles.sidecar(ogg, ".speech.json"));
+        String time =
+                DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                        .format(new Date(ogg.lastModified()));
+        String transcript = speech.optString("text", "").trim();
+        boolean playing = player.isPlaying(name);
+        if (selecting) {
+            CheckBox box = new CheckBox(activity);
+            box.setChecked(checked);
+            box.setMinWidth(views.dp(48));
+            box.setMinHeight(views.dp(48));
+            box.setButtonTintList(ColorStateList.valueOf(views.accent()));
+            box.setContentDescription("Select recording from " + time);
+            box.setOnClickListener(v -> toggleSelection(ogg));
+            entry.addView(box);
+        } else {
+            Button play =
+                    views.action(
+                            playing ? "■" : "▶",
+                            playing ? views.onAccent() : views.accent(),
+                            playing ? views.accent() : views.selected(),
+                            () -> player.toggle(name, audio));
+            play.setTextSize(17);
+            play.setContentDescription((playing ? "Stop" : "Play") + " recording from " + time);
+            play.setPadding(0, 0, 0, 0);
+            entry.addView(play, new LinearLayout.LayoutParams(views.dp(48), views.dp(48)));
+            play.setOnLongClickListener(
+                    v -> {
+                        toggleSelection(ogg);
+                        return true;
+                    });
+        }
+        LinearLayout copy = views.column();
+        views.pad(copy, 12, 4, 0, 4);
+        views.grow(entry, copy);
+        TextView description = views.title(transcript.isEmpty() ? time : transcript, 16);
+        description.setMaxLines(2);
+        description.setEllipsize(TextUtils.TruncateAt.END);
+        copy.addView(description);
+        double duration = metadata.optDouble("durationSeconds", -1);
+        String secondary = transcript.isEmpty() ? "Voice recording" : time;
+        if (duration >= 0)
+            secondary += "  ·  " + String.format(Locale.getDefault(), "%.1f s", duration);
+        if (metadata.has("complete") && !metadata.optBoolean("complete"))
+            secondary += "  ·  Partial";
+        TextView detail = views.label(secondary, 13, views.muted());
+        views.pad(detail, 0, 4, 0, 0);
+        copy.addView(detail);
+        RecordingLinks.ActionStatus action =
+                RecordingLinks.actionStatus(speech, shoppingSources.contains(name));
+        String processingError = speech.isNull("error") ? "" : speech.optString("error", "");
+        if (!processingError.isEmpty()) {
+            TextView problem = views.label(processingError, 13, views.error());
+            views.pad(problem, 0, 4, 0, 0);
+            copy.addView(problem);
+        } else if (action == RecordingLinks.ActionStatus.SHOPPING_ADDED && !selecting) {
+            Button open =
+                    views.action(
+                            activity.getString(R.string.recording_action_shopping_open),
+                            views.accent(),
+                            0,
+                            () -> openShopping.accept(name));
+            open.setTextSize(13);
+            open.setPadding(0, 0, views.dp(8), 0);
+            open.setContentDescription(activity.getString(R.string.recording_open_shopping));
+            copy.addView(open, new LinearLayout.LayoutParams(WRAP, WRAP));
+        } else {
+            int label =
+                    switch (action) {
+                        case SHOPPING_ADDED -> R.string.recording_action_shopping;
+                        case NOT_CONFIRMED -> R.string.recording_action_pending;
+                        case NONE -> R.string.recording_action_none;
+                    };
+            TextView status = views.label(activity.getString(label), 13, views.muted());
+            views.pad(status, 0, 4, 0, 0);
+            copy.addView(status);
+        }
+        if (selecting) {
+            entry.setOnClickListener(v -> toggleSelection(ogg));
+            entry.setSelected(checked);
+        } else {
+            entry.setOnLongClickListener(
+                    v -> {
+                        toggleSelection(ogg);
+                        return true;
+                    });
+            copy.setOnClickListener(v -> recordingDetails(ogg, time, transcript, metadata, speech));
+            copy.setOnLongClickListener(
+                    v -> {
+                        toggleSelection(ogg);
+                        return true;
+                    });
+            Button more = views.action("⋮", views.muted(), 0, () -> {});
+            more.setTextSize(24);
+            more.setPadding(0, 0, 0, 0);
+            more.setContentDescription("Recording actions for " + time);
+            more.setOnClickListener(
+                    v -> {
+                        PopupMenu menu = new PopupMenu(activity, more);
+                        menu.getMenu()
+                                .add("Share audio")
+                                .setOnMenuItemClickListener(
+                                        i -> {
+                                            share(audio);
+                                            return true;
+                                        });
+                        menu.getMenu()
+                                .add("Recording details")
+                                .setOnMenuItemClickListener(
+                                        i -> {
+                                            recordingDetails(ogg, time, transcript, metadata, speech);
+                                            return true;
+                                        });
+                        menu.getMenu()
+                                .add("Select")
+                                .setOnMenuItemClickListener(
+                                        i -> {
+                                            toggleSelection(ogg);
+                                            return true;
+                                        });
+                        menu.getMenu()
+                                .add("Delete recording")
+                                .setOnMenuItemClickListener(
+                                        i -> {
+                                            confirmDelete(Collections.singletonList(name));
+                                            return true;
+                                        });
+                        menu.show();
+                    });
+            entry.addView(more, new LinearLayout.LayoutParams(views.dp(48), views.dp(48)));
+        }
+        return wrapper;
+    }
+
+    private JSONObject readJson(File file) {
+        if (file.isFile() && file.length() <= 1_100_000)
+            try {
+                return new JSONObject(
+                        new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8));
+            } catch (Exception ignored) {
+            }
+        return new JSONObject();
+    }
+
+    private void recordingDetails(
+            File ogg, String time, String transcript, JSONObject metadata, JSONObject speech) {
+        String detail = transcript.isEmpty() ? "No transcript available." : transcript;
+        if (metadata.has("complete") && !metadata.optBoolean("complete"))
+            detail += "\n\nPartial recording: " + metadata.optString("reason", "interrupted");
+        String action = speech.optString("action", "");
+        // Keep the transcript and audio from 0.9, but hide its retired action status.
+        if (!action.isEmpty()
+                && !"reminder.create".equals(speech.optString(RecordingLinks.PERFORMED_ACTION))) {
+            detail += "\n\n" + action;
+        }
         hideKeyboard();
-        String when = dates.format(new Date(note.recordedAt()));
-        String body = note.transcript().isEmpty()
-                ? "No transcript is available. You can still play the original recording."
-                : note.transcript();
-        if (!note.error().isEmpty()) body += "\n\n" + note.error();
-        TextView text = views.label(body, 16, views.text());
-        text.setTextIsSelectable(true);
-        views.pad(text, 22, 10, 22, 10);
-        ScrollView scroll = new ScrollView(activity);
-        scroll.addView(text);
         AlertDialog.Builder builder = new AlertDialog.Builder(activity)
-                .setTitle("Voice note · " + when)
-                .setView(scroll)
-                .setPositiveButton("Done", null)
-                .setNeutralButton("Play audio", null);
-        if (!note.transcript().isEmpty()) {
+                .setTitle(time)
+                .setMessage(detail)
+                .setNeutralButton("Play audio", null)
+                .setPositiveButton("Done", null);
+        if (!transcript.isEmpty()) {
             builder.setNegativeButton("Copy text", (dialog, which) -> {
                 ClipboardManager clipboard = activity.getSystemService(ClipboardManager.class);
-                clipboard.setPrimaryClip(ClipData.newPlainText("Voice note", note.transcript()));
+                clipboard.setPrimaryClip(ClipData.newPlainText("Voice note", transcript));
             });
         }
-        detailDialog = builder.create();
-        detailSource = note.source();
-        detailDialog.setOnShowListener(ignored -> {
-            detailDialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> toggle(note));
-            updatePlayback();
+        noteDialog = builder.create();
+        noteSource = ogg.getName();
+        noteDialog.setOnShowListener(ignored -> {
+            Button play = noteDialog.getButton(AlertDialog.BUTTON_NEUTRAL);
+            play.setText(playerLabel());
+            play.setOnClickListener(v -> {
+                File audio = RecordingLinks.audioFor(directory, ogg.getName());
+                if (audio == null) notice("The original recording is no longer available.");
+                else player.toggle(ogg.getName(), audio);
+                play.setText(playerLabel());
+            });
         });
-        detailDialog.setOnDismissListener(ignored -> {
-            detailDialog = null;
-            detailSource = null;
-            if (player.isPlaying(note.source())) player.stop();
+        noteDialog.setOnDismissListener(ignored -> {
+            noteDialog = null;
+            noteSource = null;
+            if (player.isPlaying(ogg.getName())) releasePlayer();
         });
-        detailDialog.show();
+        noteDialog.show();
     }
 
-    private void updatePlayback() {
-        adapter.notifyDataSetChanged();
-        if (detailDialog != null && detailDialog.isShowing()) {
-            Button play = detailDialog.getButton(AlertDialog.BUTTON_NEUTRAL);
-            if (play != null) play.setText(player.isPlaying(detailSource) ? "Stop audio" : "Play audio");
-        }
+    private String playerLabel() {
+        return player.isPlaying(noteSource) ? "Stop audio" : "Play audio";
     }
 
     private void hideKeyboard() {
@@ -230,76 +567,81 @@ final class InboxPanel {
         search.clearFocus();
     }
 
-    private void notice(String text) { Toast.makeText(activity, text, Toast.LENGTH_SHORT).show(); }
-    void releasePlayer() { player.stop(); }
-
     void dismissPage() {
         hideKeyboard();
-        if (detailDialog != null) detailDialog.dismiss();
+        if (noteDialog != null) noteDialog.dismiss();
         releasePlayer();
+        if (selecting && !deleting) endSelection();
     }
 
-    void close() {
-        closed = true;
-        dismissPage();
-        reader.shutdownNow();
+    private void confirmDelete(List<String> names) {
+        if (names.isEmpty() || deleting) return;
+        int n = names.size();
+        String heading = n == 1 ? "Delete recording?" : "Delete " + n + " recordings?";
+        new AlertDialog.Builder(activity)
+                .setTitle(heading)
+                .setMessage(
+                        "Deletes the audio and transcripts from WristSpan on this device."
+                            + " Shopping items and copies shared elsewhere are kept. This can’t be"
+                            + " undone.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Delete", (d, w) -> delete(names))
+                .show();
     }
 
-    private final class NotesAdapter extends BaseAdapter {
-        @Override public int getCount() { return results.size(); }
-        @Override public VoiceInbox.Note getItem(int position) { return results.get(position); }
-        @Override public long getItemId(int position) { return position; }
-
-        @Override public View getView(int position, View recycled, ViewGroup parent) {
-            NoteRow row;
-            if (recycled != null && recycled.getTag() instanceof NoteRow existing) row = existing;
-            else row = new NoteRow();
-            row.bind(getItem(position));
-            return row.wrapper;
-        }
+    private void delete(List<String> names) {
+        if (deleting) return;
+        if (names.stream().anyMatch(player::isPlaying)) releasePlayer();
+        deleting = true;
+        selectionViews();
+        filesIo.execute(
+                () -> {
+                    RecordingFiles.Deletion result = RecordingFiles.delete(directory, names);
+                    ui.post(
+                            () -> {
+                                if (closed) return;
+                                deleting = false;
+                                selected.retainAll(result.failed);
+                                if (selected.isEmpty()) selecting = false;
+                                selectionViews();
+                                refresh();
+                                if (result.failed.isEmpty()) {
+                                    notice(
+                                            result.deleted == 1
+                                                    ? "Recording deleted"
+                                                    : result.deleted + " recordings deleted");
+                                } else {
+                                    notice(
+                                            "Deleted "
+                                                    + result.deleted
+                                                    + "; couldn’t delete "
+                                                    + result.failed.size()
+                                                    + ". Try again.");
+                                }
+                            });
+                });
     }
 
-    private final class NoteRow {
-        final LinearLayout wrapper = views.column();
-        final LinearLayout copy = views.column();
-        final TextView title = views.title("", 16);
-        final TextView info = views.label("", 13, views.muted());
-        final Button play = views.action("", views.accent(), views.selected(), () -> toggle(note()));
-        VoiceInbox.Note item;
+    private void notice(String message) {
+        Toast.makeText(activity, message, Toast.LENGTH_SHORT).show();
+    }
 
-        private VoiceInbox.Note note() { return item; }
+    void releasePlayer() {
+        player.stop();
+    }
 
-        NoteRow() {
-            views.pad(wrapper, 0, 0, 0, 8);
-            LinearLayout row = views.row();
-            row.setBackground(views.shape(views.surface(), 14));
-            views.pad(row, 10, 5, 10, 5);
-            wrapper.addView(row);
-            copy.setMinimumHeight(views.dp(48));
-            copy.setBackground(views.surface(0, 10));
-            views.pad(copy, 4, 6, 8, 6);
-            copy.setOnClickListener(v -> showNote(item));
-            title.setMaxLines(2);
-            title.setEllipsize(TextUtils.TruncateAt.END);
-            copy.addView(title);
-            views.pad(info, 0, 4, 0, 0);
-            copy.addView(info);
-            views.grow(row, copy);
-            row.addView(play);
-            wrapper.setTag(this);
-        }
-
-        void bind(VoiceInbox.Note note) {
-            item = note;
-            String when = dates.format(new Date(note.recordedAt()));
-            title.setText(note.transcript().isEmpty() ? "Audio note" : note.transcript());
-            info.setText(when + (note.transcript().isEmpty() ? " · No transcript" : ""));
-            copy.setContentDescription("Open voice note from " + when
-                    + (note.transcript().isEmpty() ? "" : ": " + note.transcript()
-                            .substring(0, Math.min(note.transcript().length(), 120))));
-            boolean playing = player.isPlaying(note.source());
-            play.setText(playing ? "Stop" : "Play");
-            play.setContentDescription((playing ? "Stop" : "Play") + " voice note from " + when);
-        }
+    private void share(File file) {
+        Uri uri = new Uri.Builder()
+                .scheme("content")
+                .authority(activity.getPackageName() + ".audio")
+                .appendPath(file.getName())
+                .build();
+        Intent send =
+                new Intent(Intent.ACTION_SEND)
+                        .setType(file.getName().endsWith(".wav") ? "audio/wav" : "audio/ogg")
+                        .putExtra(Intent.EXTRA_STREAM, uri)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        send.setClipData(ClipData.newRawUri("Watch recording", uri));
+        activity.startActivity(Intent.createChooser(send, "Share recording"));
     }
 }

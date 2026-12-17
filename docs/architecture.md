@@ -18,7 +18,7 @@ The watch sends Bluetooth notifications while COROS remains connected. A dedicat
 
 ## Voice Inbox
 
-Voice Inbox is a local view over finalized recordings and their existing transcript files. It excludes recordings that successfully added shopping items (including older recordings identified by source linkage). Search, open, copy, and playback do not send new requests or duplicate storage. Deleting a recording removes it from Inbox.
+Voice Inbox is a local view over finalized recordings and their existing transcript files. Inbox shows all finalized recordings, including those that added shopping items; source links let users move from a recording to Shopping. Search, open, copy, and playback do not send new requests or duplicate storage. Deleting a recording removes its audio and transcript but does not delete associated shopping items.
 
 ## Connection and data boundaries
 

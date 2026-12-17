@@ -14,7 +14,8 @@ Run the [Gradle and hook checks](development.md#setup-and-checks) relevant to th
 
 - Open Inbox, search for a word in a note, then clear the search. Check no results and a recording without a transcript.
 - Open a note, play its original audio and copy its transcript. Playback should stop when leaving the page.
-- A successful shopping command belongs in Recordings and Shopping, not Inbox. Deleting a disposable recording also removes the associated Inbox note.
+- A successful shopping command stays in Inbox and links to its items in Shopping. Verify share, single and bulk deletion using disposable recordings. With a search active, **Select results** must not include recordings outside the search.
+- Open **Settings → Connection** to connect and disconnect. On first setup, the optional Inbox prompt should open the Connection section and be dismissible.
 
 ## DND and reconnect
 
