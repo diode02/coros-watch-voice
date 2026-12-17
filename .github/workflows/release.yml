@@ -1,0 +1,68 @@
+name: Publish Android APK
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apk-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate release tag
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
+          git merge-base --is-ancestor HEAD origin/main
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Install Android SDK packages
+        run: |
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK root not configured}}"
+          if [[ ! -f "$sdk/platforms/android-35/android.jar" || ! -x "$sdk/build-tools/35.0.0/apksigner" ]]; then
+            "$sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk" "platforms;android-35" "build-tools;35.0.0"
+          fi
+      - name: Test, lint, and build
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:lintRelease :app:assembleRelease
+      - name: Sign and verify APK
+        env:
+          WRISTSPAN_RELEASE_KEYSTORE: ${{ secrets.WRISTSPAN_RELEASE_KEYSTORE }}
+          WRISTSPAN_RELEASE_PASSWORD: ${{ secrets.WRISTSPAN_RELEASE_PASSWORD }}
+          WRISTSPAN_RELEASE_CERT_SHA256: ${{ vars.WRISTSPAN_RELEASE_CERT_SHA256 }}
+        run: bash scripts/sign-release-apk.sh "$GITHUB_REF_NAME" dist
+      - uses: actions/upload-artifact@v6
+        with:
+          name: wristspan-release
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: wristspan-release
+          path: dist
+      - name: Verify checksum and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd dist && sha256sum --check WristSpan.apk.sha256)
+          gh release create "$GITHUB_REF_NAME" dist/WristSpan.apk dist/WristSpan.apk.sha256 \
+            -R "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "WristSpan $GITHUB_REF_NAME"

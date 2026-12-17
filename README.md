@@ -2,6 +2,12 @@
 
 WristSpan is an unofficial Android companion for COROS watches. It captures voice recordings, adds shopping items from voice, and syncs Do Not Disturb on supported devices. It runs alongside the COROS app and is not affiliated with or endorsed by COROS.
 
+## Download APK
+
+Get `WristSpan.apk` from the [latest GitHub release](https://github.com/diode02/coros-watch-voice/releases/latest). Open it on Android 13 or later and allow installation from your browser or file manager if prompted. Future releases can update this public build in place.
+
+The public build installs separately from older Watch Voice and WristSpan debug builds. Those copies are not removed, and their data does not transfer automatically.
+
 ## Get started
 
 1. Keep the watch connected in COROS. In WristSpan, open the gear, then **Voice & AI**. Use **Get a Groq API key** to open the Groq Console, then add the key to enable transcription and voice actions. **Check connection** verifies the saved key without sending audio or transcripts. If Groq rejects the key or cannot be reached, WristSpan shows the problem and still saves recordings.

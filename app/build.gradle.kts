@@ -27,6 +27,11 @@ android {
         }
     }
 
+    // A public build can coexist with both legacy and developer installs.
+    buildTypes.getByName("release") {
+        applicationIdSuffix = ".wristspan.release"
+    }
+
     val localKeystore = providers.environmentVariable("WATCH_VOICE_KEYSTORE").orNull
     if (localKeystore != null) {
         val existing = file(localKeystore)
