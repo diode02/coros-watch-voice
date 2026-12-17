@@ -4,7 +4,7 @@ WristSpan is an unofficial Android companion for COROS watches. It captures voic
 
 ## Download APK
 
-Get `WristSpan.apk` from the [latest GitHub release](https://github.com/diode02/coros-watch-voice/releases/latest). Open it on Android 13 or later and allow installation from your browser or file manager if prompted. Future releases can update this public build in place.
+Get `WristSpan.apk` from the [latest GitHub release](https://github.com/diode02/wristspan/releases/latest). Open it on Android 13 or later and allow installation from your browser or file manager if prompted. Future releases can update this public build in place.
 
 The public build installs separately from older Watch Voice and WristSpan debug builds. Those copies are not removed, and their data does not transfer automatically.
 
